@@ -1,0 +1,61 @@
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.viewport {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  cursor: grab;
+  user-select: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--dsw-alias-label-secondary) 20%, transparent) 1px, transparent 1.4px) 0 0 / 18px 18px;
+}
+.viewport:active { cursor: grabbing; }
+.extent { position: relative; overflow: clip; }
+.world { position: absolute; inset: 22px auto auto 22px; transform-origin: top left; }
+.edges { position: absolute; overflow: visible; pointer-events: none; }
+.edges path { fill: none; stroke: color-mix(in srgb, var(--map-branch) 56%, transparent); stroke-width: 2px; stroke-linecap: round; }
+.panel .node {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--map-branch) 32%, var(--dsw-alias-border-l2));
+  border-inline-start: 3px solid color-mix(in srgb, var(--map-branch) 76%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--map-branch) 9%, var(--dsw-alias-bg-layer-1, Canvas));
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 500;
+  text-align: start;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.node span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.panel .node[data-root] { font-weight: 650; background: color-mix(in srgb, var(--map-branch) 17%, var(--dsw-alias-bg-layer-1, Canvas)); }
+.panel button.node:hover, .panel .node[aria-current] {
+  background: color-mix(in srgb, var(--map-branch) 21%, var(--dsw-alias-bg-layer-1, Canvas));
+}
+.panel .node:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 1px; }
+.controls {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  margin: 8px 10px;
+  padding: 2px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, Canvas);
+  font-variant-numeric: tabular-nums;
+}
+.controls button { min-width: 28px; }
+.empty { padding: 12px; color: var(--dsw-alias-label-secondary); font-size: 13px; }

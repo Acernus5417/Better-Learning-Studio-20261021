@@ -25,6 +25,7 @@ exports[`web e2e: Studio model request > renders a course graph with orphan file
 {
   "buttons": [
     "Refresh",
+    "Mind map",
     "Outline",
     "Backlinks",
     "File graph",

@@ -171,6 +171,13 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
               result = await library.session(id, role)
               break
             }
+            case 'read-card-layout':
+              result = await library.readCoreCardLayout(id, field(input, 'path'))
+              break
+            case 'save-card-layout':
+              await library.saveCoreCardLayout(id, field(input, 'path'), input.layout)
+              result = { saved: true }
+              break
             case 'read':
               result = await library.read(id, field(input, 'path'))
               break

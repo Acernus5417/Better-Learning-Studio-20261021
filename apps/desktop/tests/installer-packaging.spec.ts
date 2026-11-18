@@ -45,8 +45,10 @@ describe('installer preparation preserves application dependencies', () => {
         .toEqual(readFileSync(new URL('../resources/workflows/better-learning/runtime-policy.md', import.meta.url)))
       const skills = config.extraResources.find(resource => resource.to === 'skills')
       expect(skills).toBeDefined()
-      expect(readFileSync(join(skills!.from, 'study-explain', 'SKILL.md')))
-        .toEqual(readFileSync(new URL('../resources/skills/study-explain/SKILL.md', import.meta.url)))
+      for (const name of ['study-explain', 'study-example']) {
+        expect(readFileSync(join(skills!.from, name, 'SKILL.md')))
+          .toEqual(readFileSync(new URL(`../resources/skills/${name}/SKILL.md`, import.meta.url)))
+      }
       const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
       expect(aboutIcon).toBeDefined()
       expect(readFileSync(aboutIcon!.from)).toEqual(readFileSync(new URL('../resources/icon-windows.png', import.meta.url)))

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { COURSE_STAGES, CourseWorkflow, type CourseStage, type CourseStageEvidence } from '../src/course-workflow.ts'
+import { COURSE_STAGES, CourseWorkflow, type CourseStage, type CourseStageEvidence, type CourseStageVerifier } from '../src/course-workflow.ts'
 
 const roots: string[] = []
 async function course(): Promise<string> {
@@ -163,6 +163,21 @@ describe('native course workflow cursor', () => {
     expect(result.state).toMatchObject({ stage: 'delivery', status: 'needs_review' })
     expect(result.state.validated.delivery).toBeUndefined()
     expect(result.state.validated.cards?.signature).toBe('cards')
+  })
+
+  it('recovers an accepted package that an earlier check sent back to delivery', async () => {
+    const root = await course()
+    let accepted = true
+    const evidence: CourseStageVerifier = async (_root, stage) =>
+      stage === 'delivery' && !accepted ? null : { signature: stage, summary: 'checked' }
+    const workflow = new CourseWorkflow(root, evidence)
+    await workflow.initialize()
+    await workflow.confirm('model')
+    for (const _stage of COURSE_STAGES) { await workflow.start(); await workflow.completeStage() }
+    accepted = false
+    expect((await workflow.reconcile()).state).toMatchObject({ stage: 'delivery', status: 'needs_review' })
+    accepted = true
+    expect((await workflow.reconcile()).state).toMatchObject({ stage: 'complete', status: 'complete' })
   })
 
   it('holds a changed model at the vision stage and rejects a switch during active work', async () => {

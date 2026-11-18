@@ -13,8 +13,9 @@ import {
   parseGraphLayout,
   type CourseGraphSnapshot,
 } from './course-graph-cache.ts'
-import { resolveCourseLink, STUDY_MEDIA_TYPES, STUDY_PAGE_TYPE, type StudyMediaType } from '@deepseek-ai/dsh-util-course-document'
+import { isCoreCardLayout, resolveCourseLink, STUDY_MEDIA_TYPES, STUDY_PAGE_TYPE, type StudyMediaType } from '@deepseek-ai/dsh-util-course-document'
 import type {
+  CoreCardLayout,
   CourseGraphData,
   CourseGraphNote,
   CourseId,
@@ -186,6 +187,36 @@ export class CourseLibrary {
     }
     return current
   }
+  private async cardLayoutPath(id: string, path: string): Promise<string> {
+    if (!/(?:^|\/)核心知识点\.(?:md|markdown)$/iu.test(path)) throw new CourseLibraryError('Invalid core card document', 400)
+    const document = await this.safe(id, path)
+    if (!(await lstat(document)).isFile()) throw new CourseLibraryError('Core card document is not a file', 400)
+    return join(await this.metadata(id, 'card-layouts'), hash(path) + '.json')
+  }
+
+  /** Read the saved position and color file for one core knowledge document. */
+  async readCoreCardLayout(id: string, path: string): Promise<CoreCardLayout | null> {
+    const file = await this.cardLayoutPath(id, path)
+    try {
+      const info = await lstat(file)
+      if (!info.isFile() || info.size > MAX_TEXT) throw new CourseLibraryError('Invalid card layout file', 400)
+      const value: unknown = JSON.parse(await readFile(file, 'utf8'))
+      if (!isCoreCardLayout(value)) throw new CourseLibraryError('Invalid card layout data', 400)
+      return value
+    } catch (error) {
+      if (missing(error)) return null
+      throw error
+    }
+  }
+
+  /** Atomically save view coordinates independently of the Markdown source. */
+  async saveCoreCardLayout(id: string, path: string, layout: unknown): Promise<void> {
+    if (!isCoreCardLayout(layout)) throw new CourseLibraryError('Invalid card layout data', 400)
+    const text = JSON.stringify(layout)
+    if (Buffer.byteLength(text) > MAX_TEXT) throw new CourseLibraryError('Card layout too large', 413)
+    await this.serial(async () => await this.atomic(await this.cardLayoutPath(id, path), text))
+  }
+
   private async manifest(id: string): Promise<CourseRecord> {
     const path = join(await this.metadata(id), 'course.json')
     if ((await lstat(path)).isSymbolicLink()) throw new CourseLibraryError('Invalid manifest')
@@ -494,15 +525,8 @@ export class CourseLibrary {
         },
       )
       await this.atomic(await this.safe(id, path), text)
-      await this.markEdited(id, path)
       return this.read(id, path)
     })
-  }
-  private async markEdited(id: string, path: string): Promise<void> {
-    await this.atomic(
-      join(await this.metadata(id, 'learning'), 'revision-status.json'),
-      JSON.stringify({ status: 'needs_review', path, editedAt: new Date().toISOString() }),
-    )
   }
   /**
    * Append a reviewed selection to the source document's lazily allocated note.
@@ -610,7 +634,6 @@ export class CourseLibrary {
       const trash = await this.metadata(id, 'trash/' + randomUUID())
       await writeFile(join(trash, 'entry.json'), JSON.stringify({ path, deletedAt: new Date().toISOString() }))
       await rename(target, join(trash, 'content'))
-      await this.markEdited(id, path)
     })
   }
   private async documents(id: string): Promise<CourseFileContent[]> {
@@ -1054,7 +1077,6 @@ export class CourseLibrary {
         for (const item of writes)
           await this.atomic(await this.safe(id, item.path === from ? to : item.path), item.text)
         await writeFile(join(journal, 'complete.json'), JSON.stringify({ completedAt: new Date().toISOString() }))
-        await this.markEdited(id, to)
       }
       return { token, affected: writes.map(item => item.path) }
     })

@@ -13,7 +13,7 @@ Better Learning Studio 为每门课自动创建独立 Workspace，目录统一�
 
 已保存 Markdown 的选区会显示讲解、举例、要点、自测、追问。宿主加载对应技能，将技能内容和选区引用提交给本课学习会话。原文快照存入 `.studio/learning`，历史引用可查看快照并跳回匹配版本。
 
-手动修改标为待复核，不重写生成验收凭证。现有生成资源、视觉转写、人工确认与看门狗继续使用。旧的外部课程不静默搬动。本基本版不含社区插件宿主、Canvas、Bases、Sync、Publish、PDF 文本层/OCR 精确引用或完整行内 Live Preview 兼容。
+已交付的课程文件可手动编辑，包括核心知识卡片的置信度；生成验收回执记录交付时的结果。现有生成资源、视觉转写、人工确认与看门狗继续使用。旧的外部课程不静默搬动。本基本版不含社区插件宿主、Canvas、Bases、Sync、Publish、PDF 文本层/OCR 精确引用或完整行内 Live Preview 兼容。
 
 运行不依赖外部 Obsidian。AI 生成与答疑仍需配置模型服务。本轮更新只在本地，不发布到 GitHub 或应用更新渠道。
 
@@ -35,7 +35,7 @@ Studio 输入框使用独立底栏，扩展思考只改变消息滚动范围；�
 
 阅读、生成回答、学习者消息和学习助手回答使用一致的中文无衬线字体栈与字号。大纲只滚动文档，将标题顶边对齐阅读窗口顶端，也支持末尾标题。品牌为图标与 Better Learning / Studio 两行组合。通用设置提供默认开启并持久保存的“Markdown 美化”，只改变样式，不改解析和源文件。标题、表格与引用排版参考 [github-markdown-css](https://github.com/sindresorhus/github-markdown-css)，继续使用现有 mdast/GFM、KaTeX 与代码渲染。
 
-交付使用 metadata-v1 回执：完整内容验收在清理前完成，打包核对文件和台账元数据，只更新实际改动产物的指纹，移动后检查一次链接并记录结果；后续 packaged 检查不读取 Markdown 正文、不计算全局文件哈希。该机制发现普通变更，不作为密码学完整性证明。已完成旧包可依据留存的通过报告升级，无需恢复中间文件；旧的在生成课程需重跑一次 final。详见[回执升级说明](upgrade-guide/v0.2.1-rc.2/studio-delivery-receipts/guide.zh.md)。
+交付使用 metadata-v1 回执：完整内容验收在清理前完成，打包核对文件和台账元数据，只更新实际改动产物的指纹，移动后检查一次链接并记录结果；后续 packaged 检查核对文件清单和工作流台账。已交付的 Markdown 可以继续编辑，无需重新验收。已完成旧包可依据留存的通过报告升级，无需恢复中间文件；旧的在生成课程需重跑一次 final。详见[回执升级说明](upgrade-guide/v0.2.1-rc.2/studio-delivery-receipts/guide.zh.md)。
 
 阅读美化支持 Obsidian 的 ==高亮== 及红、橙、黄、绿、蓝、紫六色 emoji 前缀；渲染时隐藏颜色标记，选段仍引用完整原文。Callout 类型和别名使用颜色、图标及柔和底色区分提示、警告、成功、错误与引用，表格表头、标题、引用及代码保持主题层次。样式参考 [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) 及 [Obsidian 官方语法](https://obsidian.md/help/syntax)，继续使用原解析树和安全 React 渲染，关闭美化可撤去颜色装饰。课程源文件保持；原生生成加入下述语义排版处理。
 

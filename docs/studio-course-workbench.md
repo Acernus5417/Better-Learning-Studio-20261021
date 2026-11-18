@@ -39,8 +39,7 @@ The tutor uses `study_skill` to list or load built-in skills, `course_read` to r
 
 During lesson writing, the [visual authoring guide](../apps/desktop/resources/workflows/better-learning/references/lesson-visual-policy.md) supports authored SVG, interactive pages and original figures from assigned source units. Commit saves the media under `附件/可视化/` and leaves a `course-figure` reference at the original location. The reader displays substitute text when the media is missing.
 
-Manual edits are marked for review without rewriting generation validation
-receipts. The existing generation resources, visual transcription process,
+After delivery, learners can edit course Markdown, including flashcard confidence. The receipt records the original delivery. The existing generation resources, visual transcription process,
 confirmation gates, and watchdog remain in use. Old external courses are not
 silently moved. Community plugin hosting, Canvas, Bases, Sync, Publish, PDF
 TextLayer/OCR quotation, and complete inline Live Preview compatibility are not
@@ -65,7 +64,7 @@ Imported courses preserve their own folder layout, including lecture and attachm
 
 Reading, generation, learner messages and tutor answers share the CJK sans-serif font stack and text scale. Outline navigation scrolls only the document and aligns the selected heading to its viewport top, including final headings. The brand uses an icon beside a two-line Better Learning / Studio wordmark. General Settings offers a persistent Markdown styling switch, enabled by default, that changes presentation without changing source or parsing. Heading, table and quotation styles reference [github-markdown-css](https://github.com/sindresorhus/github-markdown-css); existing mdast/GFM, KaTeX and code rendering remain in use.
 
-Delivery uses metadata-v1 receipts: full content checks precede cleanup; packaging checks recorded file/ledger metadata, refreshes only changed artifact fingerprints, audits relocated links once and records the result. Later packaged checks read no Markdown bodies and calculate no global file hashes. This covers ordinary changes rather than cryptographic integrity. Accepted old packages can upgrade without deleted intermediates; active old courses repeat final once. See the [receipt upgrade guide](upgrade-guide/v0.2.1-rc.2/studio-delivery-receipts/guide.md).
+Delivery uses metadata-v1 receipts: full content checks precede cleanup; packaging checks recorded file/ledger metadata, refreshes only changed artifact fingerprints, audits relocated links once and records the result. Later packaged checks verify the Markdown inventory and workflow ledgers. Learners can edit delivered Markdown without repeating acceptance. Accepted old packages can upgrade without deleted intermediates; active old courses repeat final once. See the [receipt upgrade guide](upgrade-guide/v0.2.1-rc.2/studio-delivery-receipts/guide.md).
 
 The compact 56px reading header replaces the repeated file path with back/forward navigation beside the course title and reading/editing icons. History records document and heading destinations within the selected course, truncates forward entries after a new destination and retains unsaved-edit confirmation. All three regions use 16px corners. The always-expanded outline draws nesting guides and keeps every existing heading jump clickable. Dragging the right boundary within 72px of the frame edge requests occupant-owned closure while retaining the saved width for reopening.
 

@@ -610,6 +610,24 @@ class AssemblyTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_completed_cards_accept_edits_and_still_require_card_boundaries(self):
+        from core_cards import STATE, check, finalize
+        from unittest.mock import patch
+        with patch('core_cards.require_lessons'), patch('core_cards.inputs', return_value={}):
+            finalize(self.course)
+        target = self.course / '核心知识点.md'
+        original = target.read_text(encoding='utf-8')
+        state = read_json(self.course / STATE)
+        state['cards_hash'] = sha256(target)  # Accept courses written by the previous version too.
+        write_json(self.course / STATE, state)
+        target.write_text(original.replace('<!-- BL-KP:END KP-03-02-01 -->',
+            '### 掌握度快照\n\n置信度：高\n\n<!-- BL-KP:END KP-03-02-01 -->'), encoding='utf-8')
+        with patch('lesson_tasks.check', return_value=[]), \
+             patch('core_cards.inputs', side_effect=AssertionError('unexpected publication input hash')):
+            self.assertEqual([], check(self.course))
+            target.write_text('# 卡片被清空', encoding='utf-8')
+            self.assertTrue(check(self.course))
+
     def test_card_presentation_reads_assigned_evidence_without_modifying_documents(self):
         from core_cards import presentation_evidence
         before = {str(path.relative_to(self.course)): path.read_bytes()

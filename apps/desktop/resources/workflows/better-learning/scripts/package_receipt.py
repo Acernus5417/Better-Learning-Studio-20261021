@@ -1,4 +1,4 @@
-"""Low-cost delivery receipts: stage validation once, metadata checks at packaging."""
+"""Validate packaging inputs and retain the delivery receipt independently of later body edits."""
 from pathlib import Path
 import os
 import stat
@@ -88,7 +88,7 @@ def record_snapshot(course, mode='final', links_checked=False):
 
 
 def verify_snapshot(course, receipt, mode):
-    """Reject ordinary edits, replacements and inventory changes without rereading file contents."""
+    """Check inventory and ledgers, with content metadata required only before packaging."""
     problems = []
     if (receipt.get('schema_version') != 2 or receipt.get('integrity') != POLICY
             or receipt.get('mode') != mode or not isinstance(receipt.get('files'), dict)
@@ -100,7 +100,7 @@ def verify_snapshot(course, receipt, mode):
     for name, expected in receipt['files'].items():
         if name not in current:
             problems.append('MISSING_TARGET_BLOCK: 验收后缺少文件：' + name)
-        elif current[name] != expected:
+        elif mode == 'final' and current[name] != expected:
             problems.append('STALE_MANIFEST: 验收后文件发生变化：' + name)
     controls = control_metadata(course, (*CONTROLS, '结构检查.json'))
     for name, expected in receipt['controls'].items():
@@ -135,7 +135,7 @@ def changed_paths(course, receipt, moves):
 
 
 def packaged_report(course):
-    """Packaging checks a link-audited receipt and metadata; content review remains a prior-stage result."""
+    """Read the accepted delivery receipt and verify the current file inventory and ledgers."""
     snapshot_path = course / SNAPSHOT
     receipt = read_json(snapshot_path) if snapshot_path.is_file() else {}
     if receipt.get('schema_version') == 1 and receipt.get('mode') == 'packaged':
@@ -150,7 +150,7 @@ def packaged_report(course):
 
 
 def upgrade_completed_receipt(course, receipt):
-    """Adopt an already accepted old package only while files predate its accepted report."""
+    """Adopt an accepted old package when its files and workflow ledgers are present."""
     accepted = course / '_工作区/打包检查.json'
     packaged = course / '_工作区/打包回执.json'
     final = course / '_工作区/结构检查.json'
@@ -166,8 +166,6 @@ def upgrade_completed_receipt(course, receipt):
     current = {name for name, _ in files}
     if not receipt.get('files') or any(name not in current for name in receipt['files']
                                      if not name.startswith('笔记/')):
-        return receipt
-    if any(path.stat().st_mtime_ns > cutoff for _, path in files):
         return receipt
     if any((course / '_工作区' / name).stat().st_mtime_ns > cutoff
            for name in CONTROLS if (course / '_工作区' / name).is_file()):

@@ -37,18 +37,20 @@ export async function coursePresentationPath(course: string, path: string, creat
  * @param course - Admitted course root.
  * @param path - Current document identity.
  * @param source - Current source to rebind after derived relation rebuilds.
- * @returns Approved decorations only, never foreign Sessions or model instructions.
+ * @param historical - Read the saved decisions for a completed document.
+ * @returns Current decorations or historical decisions without decorations.
  */
 export async function loadCoursePresentation(
   course: string,
   path: string,
   source: string,
+  historical = false,
 ): Promise<CoursePresentation | undefined> {
   try {
     const target = await coursePresentationPath(course, path)
     if ((await lstat(target)).size > 1024 * 1024) return
     const value: unknown = JSON.parse(await readFile(target, 'utf8'))
-    return readCoursePresentation(value, source)
+    return readCoursePresentation(value, source, historical)
   } catch (error) {
     if (object(error) && error.code === 'ENOENT') return
     console.error('course presentation: basic rendering after metadata read failure', error)

@@ -9,7 +9,7 @@ interface CourseView {
   history: ReadingLocation[]
   historyIndex: number
   rightOpen: boolean
-  rightTab: 'outline' | 'links' | 'graph' | 'tutor'
+  rightTab: 'outline' | 'mindMap' | 'links' | 'graph' | 'tutor'
   graphSettings: Record<string, CourseGraphSettings>
   graphSettingsOpen: boolean
   graphSettingsFailed: boolean

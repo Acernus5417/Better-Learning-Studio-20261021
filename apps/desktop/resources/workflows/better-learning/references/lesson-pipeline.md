@@ -48,7 +48,7 @@ commit 的流程没有任何一步可以被"看起来差不多"绕过：
 python -X utf8 <scriptsRoot>/lesson_tasks.py --course COURSE check
 ```
 
-`check` 校验每章状态、输入新鲜度、输出哈希与提交证据；全部通过才允许进入卡片阶段。
+`check` 校验每章的完成状态、提交记录及当前链接。已提交讲义可以修改正文；草稿的输入和片段校验继续用于提交前验收。
 
 ## 三、主代理统一生成卡片
 
@@ -85,7 +85,7 @@ python -X utf8 <scriptsRoot>/validate_package.py --course COURSE --mode final
 | --- | --- | --- |
 | `lesson_tasks prepare` | 对 `done` 讲义保持完成态并跳过输入包重建；只重建未完成的章节 | 无（不需要为刷新指纹重跑 prepare） |
 | `lesson_tasks commit --lesson L` | 返回 `idempotent: true`，**不重新装配** | 刷新指纹用 `lesson_tasks.py refresh`；重写正文先按内容重新打开对应片段 |
-| `lesson_tasks check` | 只读校验；`rebuild` 重渲关系区**不会**令讲义失效（按教学内容指纹判定） | 直接复跑即可 |
+| `lesson_tasks check` | 检查完成记录及当前链接，接受正文编辑和派生关系重渲 | 直接复跑即可 |
 | `lesson_tasks refresh [--moves x.json]` | 重算 `output_hash`/`semantic_hash` 与 commit 证据并留审计 | 迁移/搬迁链接后调用一次 |
 | `obsidian_links rebuild` | 幂等：关系区已一致时不改写文件；输出 `touched_documents` 与 `semantic_invalidated_lessons` | 无需重复执行 |
 | `core_cards lint` | 只读；列出计划外链接（`MANIFEST_LINK_VIOLATION`）与必链缺失（`UNLINKED_REFERENCE`，warning 不阻断） | 清理用 `flatten`，缺链接用计划字面量补 |
@@ -95,6 +95,6 @@ python -X utf8 <scriptsRoot>/validate_package.py --course COURSE --mode final
 | `core_cards prepare` | 保留已分配 KP ID，重建计划与知识库视图 | 卡片内容变化时用它重新出计划 |
 | `core_cards finalize` | 校验 KP 边界/锚点/出边/投影并保存快照 | 卡片正文改动后重跑 |
 
-finalize 验证全局 ID、KP 边界与入口锚点、KP 出边只连 canonical K 与 active EX、关系投影键级一致，并记录全部讲义教学内容哈希、知识索引/知识库哈希、练习映射哈希、graph policy 与卡片哈希。**Obsidian 链接（边界、锚点、关系区）始终由脚本渲染**：写完卡片后运行 `obsidian_links.py rebuild` 同步关系与注册表，再 `core_cards.py check` 与 `--mode final` 复验；`package` 之后用 `--mode packaged` 复验。主代理不在正文手写这些链接。
+首次 finalize 核对准备时的输入快照，并验证全局 ID、KP 边界与入口锚点、链接目标及关系投影。后续 check 核对完成状态和当前结构，卡片置信度等正文可以直接修改。**Obsidian 链接（边界、锚点、关系区）始终由脚本渲染**：写完卡片后运行 `obsidian_links.py rebuild` 同步关系与注册表，再 `core_cards.py check` 与 `--mode final` 复验；`package` 之后用 `--mode packaged` 复验。主代理不在正文手写这些链接。
 
 运行时 staging 不作为知识图谱节点；最终 package 清理讲义输入与尝试目录。不要在学习包仍需修订时提前 package。

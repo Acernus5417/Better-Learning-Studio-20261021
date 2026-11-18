@@ -261,10 +261,10 @@ export async function enableCoursePresentation(course: string): Promise<void> {
 }
 
 /**
- * Require one accepted/basic decision per current unit for opted-in courses; old courses need no migration.
+ * Verify saved presentation decisions for opted-in courses, including edited documents.
  * @param course - Admitted course root.
  * @param paths - Content-validator-owned document paths.
- * @returns Counts for workflow evidence, or null when a new-course decision is missing/stale.
+ * @returns Publication counts for workflow evidence, or null when a required decision is missing.
  */
 export async function verifyCoursePresentations(
   course: string,
@@ -285,7 +285,7 @@ export async function verifyCoursePresentations(
       rel = relative(course, target)
     if (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep)) return null
     const source = await readFile(target, 'utf8'),
-      manifest = await loadCoursePresentation(course, path, source)
+      manifest = await loadCoursePresentation(course, path, source, true)
     if (manifest === undefined) return null
     for (const decision of manifest.decisions) {
       if (decision.status === 'passed') passed++

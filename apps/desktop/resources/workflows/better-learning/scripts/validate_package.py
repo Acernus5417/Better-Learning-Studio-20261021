@@ -631,7 +631,7 @@ def validate_source_shells(course):
 
 
 def validate_packaged(course, snapshot, errors):
-    """Read the lightweight packaged result; accepted link checks are reused while metadata is unchanged."""
+    """Read the accepted delivery result and check current inventory and workflow metadata."""
     from package_receipt import packaged_report
     return packaged_report(course)['errors']
 

@@ -476,5 +476,6 @@ export type {
 } from './presentation.ts'
 
 export type { CourseGraphData, CourseGraphNote, CourseGraphLayout } from './graph.ts'
+export * from './core-card-layout.ts'
 export { courseReadingTree } from './reading.ts'
 export type { ReadingNode } from './reading.ts'

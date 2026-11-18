@@ -11,7 +11,7 @@ import { installCourseWorkflowApi } from '../../desktop-host/src/course-workflow
 import { installCourseLibraryApi } from '../../desktop-host/src/course-library-api.ts'
 import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
 import { chromium } from 'playwright'
-import { newEnglishPage } from './support.ts'
+import { newEnglishPage, ZH_BROWSER_LOCALE } from './support.ts'
 import { CoursePresentationService } from '../../desktop-host/src/course-presentation.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
@@ -20,6 +20,44 @@ const explainInstructions = '## 设计对话内演示'
 
 const avlQuestion = 'AVL 树以 30 为根，右孩子是 40，40 的左孩子是 35、右孩子是 50。左旋时为什么 35 要换到 30 右侧？请演示。'
 const avlLabels = ['旋转前 · 30 是根', '换接预览 · 35 将转到 30 右侧', '旋转后 · 40 是根'] as const
+
+const exampleInstructions = '<skill_content name="study-example">'
+const exampleLesson = '学习文档/01-课堂概念.md'
+
+function exampleFrame(label: string, visual: string) {
+  return { label, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160">
+    <rect width="320" height="160" fill="white"/>${visual}</svg>` }
+}
+
+const exampleDemos = [
+  {
+    mode: 'static', course: '三角形 · 具象化回归',
+    passage: '三角形由三条线段首尾相接围成，三个顶点不能共线。',
+    goal: '三角形的三个顶点不能共线。',
+    example: '把顶点向底边压低，只要它还在底边之外，三条边仍围成三角形。',
+    display: { id: 'triangle-condition', title: '三角形判据', frames: [exampleFrame('三个顶点不共线',
+      '<path d="M50 110L260 110L130 45Z" fill="#dbeafe" stroke="#1e40af" stroke-width="3"/>')] },
+  },
+  {
+    mode: 'animation', course: '铜球受热 · 具象化回归',
+    passage: '铜球受热时直径增大。铜球能穿过铁环的条件是直径小于环口内径。',
+    goal: '铜球直径超过环口内径后会被卡住。',
+    example: '假设铁环的内径固定，原来略小于环口的铜球受热后会变大。冷却时它缩回原来的大小。',
+    display: { id: 'heated-ball', title: '铜球受热与冷却', frames: [exampleFrame('铜球直径先增大再缩小',
+      '<circle cx="160" cy="80" r="42" fill="none" stroke="#172554" stroke-width="3" stroke-dasharray="5 3"/><circle cx="160" cy="80" r="31" fill="#60a5fa"><animate attributeName="r" values="31;53;31" begin="0s" dur="4s" repeatCount="indefinite"/></circle>')] },
+  },
+  {
+    mode: 'steps', course: '二分查找 · 具象化回归',
+    passage: '二分查找每次根据中点缩小候选区间。',
+    context: '只在升序数组内查找。中点向下取整；中点小于目标时，从中点后一位继续查找。',
+    goal: '二分查找用中点排除一半候选项。',
+    example: '在有序整数 1 到 8 中找 8，先检查 4。因为 4 小于 8，下一轮只看 5 到 8。',
+    display: { id: 'binary-search', title: '二分查找缩小区间', controls: 'steps', frames: [
+      exampleFrame('比较 4，候选区间 1 到 8', '<rect x="32" y="66" width="256" height="32" fill="#93c5fd"/><line x1="144" x2="144" y1="54" y2="110" stroke="#1e40af" stroke-width="3"/>'),
+      exampleFrame('排除 1 到 4，只剩 5 到 8', '<rect x="32" y="66" width="128" height="32" fill="#e2e8f0"/><rect x="160" y="66" width="128" height="32" fill="#60a5fa"/>'),
+    ] },
+  },
+] as const
 
 function avlDisplay() {
   type NodePosition = { id: number; parent: number | null; x: number; y: number }
@@ -98,10 +136,31 @@ class StudioRequestAdapter extends LlmAdapter {
       return
     }
     const lastUser = options.messages.findLastIndex(message => message.role === 'user'
-      && message.content.some(block => block.type === 'text' && (block.text.includes(explainInstructions) || block.text.includes(avlQuestion))))
+      && message.content.some(block => block.type === 'text' && (block.text.includes(explainInstructions) || block.text.includes(avlQuestion) || block.text.includes(exampleInstructions))))
     const userText = options.messages[lastUser]?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? ''
     const results = options.messages.slice(lastUser + 1).filter(message => message.role === 'tool')
     const isAvlDemo = userText.includes(avlQuestion)
+    const example = userText.includes(exampleInstructions) ? exampleDemos.find(demo => userText.includes(`\n${demo.passage}\n</course-quote:`)) : undefined
+    if (example !== undefined) {
+      const readContext = 'context' in example
+      if (results.length < (readContext ? 2 : 1)) {
+        const lookup = readContext && results.length === 0
+        const name = lookup ? 'course_read' : 'study_show'
+        const id = ToolCallId(`studio-example-${results.length}`)
+        const args = JSON.stringify(lookup ? { path: exampleLesson } : example.display)
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: args }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: args } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
+      const fence = '```'
+      const text = `${example.goal}\n\n${example.example}\n\n${fence}study-visual\n${example.display.id}\n${fence}`
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
     if ((isAvlDemo || userText.includes(explainInstructions)) && results.length < (isAvlDemo ? 4 : 3)) {
       const id = ToolCallId('studio-study-' + results.length)
       const name = results.length < 2 ? 'study_skill' : 'study_show'
@@ -191,9 +250,11 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
     vi.stubEnv('BLS_COURSE_ROOT', join(studyRoot, 'course'))
     const resources = join(studyRoot, 'studio-resources', 'skills')
     vi.stubEnv('BLS_STUDY_SKILLS_ROOT', resources)
-    const explain = join(resources, 'study-explain')
-    await mkdir(explain, { recursive: true })
-    await copyFile(new URL('../../desktop/resources/skills/study-explain/SKILL.md', import.meta.url), join(explain, 'SKILL.md'))
+    for (const name of ['study-explain', 'study-example']) {
+      const directory = join(resources, name)
+      await mkdir(directory, { recursive: true })
+      await copyFile(new URL(`../../desktop/resources/skills/${name}/SKILL.md`, import.meta.url), join(directory, 'SKILL.md'))
+    }
     const oldSkill = join(studyRoot, 'skills', 'study-quiz')
     await mkdir(oldSkill, { recursive: true })
     await writeFile(join(oldSkill, 'SKILL.md'), '---\nname: study-quiz\ndescription: Legacy Documents skill\n---\nLegacy quiz instructions\n')
@@ -585,6 +646,249 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       await browser.close()
     }
   })
+  it.each(exampleDemos)('concretizes a selection with a $mode visual in the learning assistant', async (demo) => {
+    const course = await library.create(demo.course)
+    await library.createFile(course.id, exampleLesson, false)
+    const file = await library.read(course.id, exampleLesson)
+    const context = 'context' in demo ? `\n\n${demo.context}` : ''
+    await library.save(course.id, file.path, `# 课堂概念\n\n${demo.passage}${context}`, file.version)
+    const learning = await library.session(course.id, 'learning')
+    await scaffold.ctx.sessionController.selectModel({ sessionId: learning.sessionId, provider: 'studio-prompt-test', model: 'studio-model' })
+    const before = adapter.requests.length
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE, timezoneId: 'Asia/Shanghai' })
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: demo.course, exact: true }).click()
+      await page.locator('article p').filter({ hasText: demo.passage }).evaluate((element) => {
+        const leaf = element.querySelector('[data-source-exact="true"]')
+        if (leaf === null) throw new Error('The selected source leaf is unavailable')
+        const range = document.createRange()
+        range.selectNodeContents(leaf)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      })
+      const toolbar = page.getByRole('toolbar', { name: '选段学习操作', exact: true })
+      await toolbar.getByRole('button', { name: '具象化', exact: true }).click()
+      const conversation = page.locator('[data-conversation-scroll]')
+      await conversation.getByText(demo.goal, { exact: true }).waitFor()
+      await conversation.getByText(demo.example, { exact: true }).waitFor()
+      const figure = conversation.locator('figure').filter({ has: page.getByText(demo.display.title, { exact: true }) })
+      const firstFrame = figure.getByRole('img', { name: demo.display.frames[0].label, exact: true })
+      await expect.poll(() => firstFrame.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
+      expect(await figure.count()).toBe(1)
+      expect(await figure.getByRole('slider').count()).toBe(0)
+      expect(await figure.evaluate((node, prose) => {
+        const paragraph = [...document.querySelectorAll('[data-conversation-scroll] p')].find(item => item.textContent === prose)
+        return paragraph !== undefined && Boolean(paragraph.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
+      }, demo.example)).toBe(true)
+
+      if (demo.mode === 'animation') {
+        const initial = await firstFrame.screenshot({ animations: 'allow' })
+        await expect.poll(async () => initial.equals(await firstFrame.screenshot({ animations: 'allow' })), { timeout: 5000 })
+          .toBe(false)
+      }
+      if (demo.mode === 'steps') {
+        const original = await firstFrame.getAttribute('src')
+        await figure.getByRole('button', { name: '下一步', exact: true }).click()
+        const second = figure.getByRole('img', { name: demo.display.frames[1].label, exact: true })
+        await second.waitFor()
+        expect(await second.getAttribute('src')).not.toBe(original)
+        await figure.getByRole('button', { name: '上一步', exact: true }).click()
+        expect(await firstFrame.getAttribute('src')).toBe(original)
+      }
+      const requests = adapter.requests.slice(before)
+      const prompt = JSON.stringify(requests[0]?.messages)
+      expect(prompt).toContain('study-example')
+      expect(prompt).toContain(demo.passage)
+      const toolResults = requests.at(-1)?.messages.filter(message => message.role === 'tool') ?? []
+      expect(JSON.stringify(toolResults)).toContain('Visual media displayed in the learning conversation.')
+      if ('context' in demo) expect(JSON.stringify(toolResults)).toContain(demo.context)
+    } finally {
+      await browser.close()
+    }
+  })
+
+  it('opens core knowledge as linked flashcards and centers, flips and drags them', async () => {
+    const course = await library.create('Core canvas regression')
+    const lesson = '学习文档/01-积分.md'
+    const deck = '核心知识点.md'
+    await library.createFile(course.id, lesson, false)
+    await library.createFile(course.id, deck, false)
+    const lessonFile = await library.read(course.id, lesson)
+    await library.save(course.id, lesson, '# 积分讲义\n\nL-01 ^L-01\n\n将小区间的面积相加。', lessonFile.version)
+    const deckFile = await library.read(course.id, deck)
+    await library.save(course.id, deck, [
+      '# 核心知识点', '<!-- BL-KP:BEGIN KP-01 -->', '## 积分', 'KP-01 ^KP-01', '### 检索提示', '面积如何计算？',
+      '### 核对与纠错', '把小区间的面积相加，再取极限。', '### 回补与应用入口',
+      '[[学习文档/01-积分#^L-01|回到积分讲义]] 和 [[核心知识点#^KP-02|极限]]', '<!-- BL-KP:END KP-01 -->',
+      '<!-- BL-KP:BEGIN KP-02 -->', '## 极限', 'KP-02 ^KP-02', '### 问题', '如何理解逼近？',
+      '### 解答', '差值可以任意小。', '<!-- BL-KP:END KP-02 -->',
+      '<!-- BL-KP:BEGIN KP-03 -->', '## 数列', 'KP-03 ^KP-03', '### 问题', '数列是什么？',
+      '### 解答', '依次排列的一组数。', '<!-- BL-KP:END KP-03 -->',
+    ].join('\n\n'), deckFile.version)
+
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      await page.getByRole('heading', { name: '积分讲义', exact: true }).waitFor()
+      await page.getByRole('button', { name: deck, exact: true }).click()
+      const canvas = page.getByRole('region', { name: 'Core knowledge canvas' })
+      await canvas.waitFor()
+      const first = canvas.locator('[data-core-card="KP-01"]')
+      const second = canvas.locator('[data-core-card="KP-02"]')
+      await first.getByText('面积如何计算？', { exact: true }).waitFor()
+      expect(await canvas.locator('svg > path').count()).toBe(1)
+      const initial = (await first.boundingBox())!
+      const box = (await canvas.boundingBox())!
+      expect(initial.width / initial.height).toBeCloseTo(16 / 9, 2)
+      expect(Math.abs(initial.x + initial.width / 2 - (box.x + box.width / 2))).toBeLessThan(2)
+      await first.getByText('Confidence · Pending', { exact: true }).waitFor()
+      const directory = page.getByRole('navigation', { name: 'Card directory' })
+      await directory.getByRole('button', { name: '极限', exact: true }).click()
+      await expect.poll(async () => {
+        const a = (await canvas.boundingBox())!
+        const b = (await second.boundingBox())!
+        return Math.hypot(b.x + b.width / 2 - (a.x + a.width / 2), b.y + b.height / 2 - (a.y + a.height / 2))
+      }).toBeLessThan(3)
+      const normalWidth = (await second.boundingBox())!.width
+      await canvas.getByRole('button', { name: 'Zoom out' }).click()
+      await expect.poll(async () => (await second.boundingBox())!.width).toBeLessThan(normalWidth)
+      await directory.getByRole('button', { name: '极限', exact: true }).click()
+      await expect.poll(async () => Math.abs((await second.boundingBox())!.width - normalWidth)).toBeLessThan(1)
+      const viewport = (await canvas.boundingBox())!
+      const beforePan = (await second.boundingBox())!.x
+      await page.mouse.move(viewport.x + 12, viewport.y + 12)
+      await page.mouse.down()
+      await page.mouse.move(viewport.x + 84, viewport.y + 30, { steps: 6 })
+      await page.mouse.up()
+      await expect.poll(async () => (await second.boundingBox())!.x - beforePan).toBeGreaterThan(60)
+      await canvas.getByRole('button', { name: 'Fit all cards' }).click()
+      const source = first.locator('[data-card-grip]').first()
+      const target = second.locator('[data-card-grip]').first()
+      await expect.poll(async () => {
+        const a = (await canvas.boundingBox())!
+        const b = (await first.boundingBox())!
+        const c = (await second.boundingBox())!
+        return b.x >= a.x + 32 && c.x + c.width <= a.x + a.width - 32
+      }).toBe(true)
+      const curve = canvas.locator('svg > path')
+      const beforeCurve = await curve.getAttribute('d')
+      const beforeNeighbor = await second.evaluate(element => element.getAttribute('style'))
+      const from = (await source.boundingBox())!
+      const to = (await target.boundingBox())!
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
+      await expect.poll(() => first.getAttribute('data-lifted')).toBe('true')
+      expect(await curve.getAttribute('d')).not.toBe(beforeCurve)
+      expect(await second.evaluate(element => element.getAttribute('style'))).not.toBe(beforeNeighbor)
+      await page.mouse.up()
+      await expect.poll(() => first.getAttribute('data-lifted')).toBeNull()
+      await expect.poll(async () => {
+        const a = (await first.boundingBox())!
+        const b = (await second.boundingBox())!
+        return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+      }).toBe(true)
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('')
+      await directory.getByRole('button', { name: '积分', exact: true }).click()
+      await first.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Neon lime' }).click()
+      await expect.poll(() => first.getAttribute('data-card-color')).toBe('lime')
+      await first.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Create link' }).click()
+      await directory.getByRole('button', { name: '数列', exact: true }).click()
+      await canvas.locator('[data-core-card="KP-03"]').click()
+      await expect.poll(() => canvas.locator('svg > path').count()).toBe(2)
+      expect((await library.read(course.id, deck)).text).toContain('<!-- studio-card-link: KP%2D03 -->')
+      await expect.poll(async () => (await library.readCoreCardLayout(course.id, deck))?.positions.some(item => item.id === 'KP-01'
+        && item.color === 'lime' && Math.abs(item.x) + Math.abs(item.y) > 10)).toBe(true)
+      const currentDeck = await library.read(course.id, deck)
+      await library.save(course.id, deck, currentDeck.text.replace('<!-- BL-KP:END KP-01 -->',
+        '### 掌握度快照\n\n置信度：高\n\n<!-- BL-KP:END KP-01 -->'), currentDeck.version)
+      await page.reload()
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      if (await canvas.count() === 0) await page.getByRole('button', { name: deck, exact: true }).click()
+      await expect.poll(() => canvas.locator('svg > path').count()).toBe(2)
+      await expect.poll(() => first.getAttribute('data-card-color')).toBe('lime')
+      await first.getByText('Confidence · 高', { exact: true }).waitFor()
+      const savedPosition = (await library.readCoreCardLayout(course.id, deck))?.positions.find(item => item.id === 'KP-01')
+      const restored = await first.evaluate((element) => {
+        const style = (element as HTMLElement).style
+        return [Number.parseFloat(style.left), Number.parseFloat(style.top)]
+      })
+      expect(restored[0]).toBeCloseTo(savedPosition?.x ?? NaN, 1)
+      expect(restored[1]).toBeCloseTo(savedPosition?.y ?? NaN, 1)
+      await first.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Remove link' }).click()
+      await page.getByRole('menuitem', { name: '数列', exact: true }).click()
+      await expect.poll(() => canvas.locator('svg > path').count()).toBe(1)
+      expect((await library.read(course.id, deck)).text).not.toContain('<!-- studio-card-link: KP%2D03 -->')
+      await first.click()
+      await expect.poll(() => first.getAttribute('data-flipped')).toBe('true')
+      await first.getByRole('heading', { name: 'Review and application links' }).waitFor()
+      await first.click({ position: { x: 28, y: 22 } })
+      await expect.poll(() => first.getAttribute('data-flipped')).toBeNull()
+      await first.click({ position: { x: 28, y: 22 } })
+      await first.getByRole('button', { name: '回到积分讲义', exact: true }).click()
+      await page.getByRole('heading', { name: '积分讲义', exact: true }).waitFor()
+      expect(await canvas.count()).toBe(0)
+    } finally {
+      await browser.close()
+    }
+  })
+
+  it('maps the outline in the right sidebar and navigates from its colored branches', async () => {
+    const course = await library.create('Mind map regression')
+    const path = '学习文档/01-导图.md'
+    await library.createFile(course.id, path, false)
+    const file = await library.read(course.id, path)
+    const filler = ('A paragraph with enough material to separate the headings. '.repeat(10) + '\n\n').repeat(5)
+    await library.save(course.id, path, '# 导图讲义\n\n## 第一分支\n\n' + filler
+      + '### 第一分支的子项\n\n' + filler + '## 第二分支\n\n' + filler + filler, file.version)
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      const reader = page.locator('article[data-course-document]')
+      await reader.getByRole('heading', { name: '导图讲义', exact: true }).waitFor()
+      const controls = page.getByRole('toolbar', { name: 'Reading tools' })
+      const names = await controls.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
+      expect(names.slice(0, 3)).toEqual(['Refresh', 'Mind map', 'Outline'])
+      await controls.getByRole('button', { name: 'Mind map', exact: true }).click()
+      const map = page.getByRole('region', { name: 'Mind map' })
+      const root = map.getByRole('button', { name: '导图讲义', exact: true })
+      const branch = map.getByRole('button', { name: '第一分支', exact: true })
+      const child = map.getByRole('button', { name: '第一分支的子项', exact: true })
+      const target = map.getByRole('button', { name: '第二分支', exact: true })
+      await root.waitFor()
+      expect((await child.boundingBox())!.x).toBeGreaterThan((await branch.boundingBox())!.x)
+      expect(await map.locator('svg path').count()).toBe(3)
+      expect(await map.locator('svg path').evaluateAll(nodes => new Set(nodes.map(node => getComputedStyle(node).stroke)).size)).toBe(2)
+      const before = (await root.boundingBox())!.width
+      await map.getByRole('button', { name: 'Zoom in' }).click()
+      await expect.poll(async () => (await root.boundingBox())!.width).toBeGreaterThan(before)
+      await map.getByRole('button', { name: 'Zoom out' }).click()
+      await expect.poll(async () => Math.abs((await root.boundingBox())!.width - before)).toBeLessThan(0.5)
+      await target.click()
+      await expect.poll(() => target.getAttribute('aria-current')).toBe('location')
+      await expect.poll(async () => reader.getByRole('heading', { name: '第二分支', exact: true }).evaluate((heading) => {
+        const article = heading.closest('article')!
+        return Math.abs(heading.getBoundingClientRect().top - article.getBoundingClientRect().top)
+      })).toBeLessThan(2)
+    } finally {
+      await browser.close()
+    }
+  })
+
   it('moves and reconnects the AVL subtree with previous and next arrows', async () => {
     const course = await library.create('AVL lesson')
     await library.createFile(course.id, '学习文档/01-AVL.md', false)

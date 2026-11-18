@@ -223,9 +223,10 @@ export function validatePresentationAnnotations(
  * Decode portable metadata and reject stale or malformed source bindings.
  * @param value - Untrusted file JSON.
  * @param source - Current Markdown.
- * @returns A fully rebound presentation, or undefined for basic rendering.
+ * @param historical - Permit decisions from the published version without applying its annotations.
+ * @returns The current presentation or the stored decisions for a historical check.
  */
-export function readCoursePresentation(value: unknown, source: string): CoursePresentation | undefined {
+export function readCoursePresentation(value: unknown, source: string, historical = false): CoursePresentation | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return
   const row = value as Record<string, unknown>
   if (
@@ -233,11 +234,13 @@ export function readCoursePresentation(value: unknown, source: string): CoursePr
     row.profile !== 'semantic-v1' ||
     (row.kind !== 'lesson' && row.kind !== 'cards') ||
     typeof row.signature !== 'string' ||
-    !Array.isArray(row.decisions)
+    !Array.isArray(row.decisions) ||
+    !Array.isArray(row.annotations)
   )
     return
   const blocks = presentationBlocks(source)
-  if (row.signature !== presentationSignature(blocks)) return
+  const edited = row.signature !== presentationSignature(blocks)
+  if (edited && !historical) return
   const decisions: PresentationDecision[] = []
   for (const item of row.decisions as readonly unknown[]) {
     if (
@@ -249,13 +252,16 @@ export function readCoursePresentation(value: unknown, source: string): CoursePr
       return
     decisions.push({ unit: item.unit, status: item.status, reason: item.reason })
   }
+  if (new Set(decisions.map(item => item.unit)).size !== decisions.length) return
   const units = new Set(blocks.map(block => block.unit))
-  if (
-    decisions.length !== units.size ||
-    decisions.some(item => !units.has(item.unit)) ||
-    new Set(decisions.map(item => item.unit)).size !== decisions.length
-  )
-    return
+  if (edited) {
+    if (decisions.length === 0) return
+    return {
+      schemaVersion: 1, profile: 'semantic-v1', kind: row.kind, signature: row.signature,
+      annotations: [], decisions,
+    }
+  }
+  if (decisions.length !== units.size || decisions.some(item => !units.has(item.unit))) return
   try {
     const annotations = validatePresentationAnnotations(row.annotations, blocks, row.kind)
     if (
