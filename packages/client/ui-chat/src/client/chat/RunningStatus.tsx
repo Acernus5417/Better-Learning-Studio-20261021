@@ -7,6 +7,13 @@ import { RunningWhaleTail } from './RunningWhaleTail.tsx'
 import a11yCss from './accessibility.module.css'
 import css from './ChatView.module.css'
 
+/** Present an accessible waiting state without exposing work details. */
+export function ThinkingDots({ label }: { label: string }) {
+  return <div className={css.thinkingDots} role="status" aria-label={label} data-chat-running>
+    <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+  </div>
+}
+
 interface RunningStatusProps {
   readonly startTime: number | undefined
   readonly t: ChatViewSlotProps['t']

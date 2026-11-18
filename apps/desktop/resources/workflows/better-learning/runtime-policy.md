@@ -35,7 +35,7 @@
 
 ## 按阶段读取资源
 
-用 `course_workflow guide` 的 `section` 参数按当前阶段读取下列应用资源，不一次读完。资料阶段：`intake`、`material-processing`；转写阶段：`image-first`、`worker-policy`（宿主负责子代理动作）；知识阶段：`knowledge-model`、`knowledge-chapter-template`；路径阶段：`learning-path`、`learning-path-template`；讲义阶段：`chapter-writing`、`lesson-pipeline`、`lesson-writing-policy`、`learning-chapter-template`；卡片阶段：`core-cards`、`obsidian-links`、`core-card-template`；交付阶段：`quality-checks`、`delivery-layout`。当前规范若描述手动 `pump`、`mark-running`、`collect`、`watchdog.py` 或 skill 加载，以本内置工作流为准。
+用 `course_workflow guide` 的 `section` 参数按当前阶段读取下列应用资源，不一次读完。资料阶段：`intake`、`material-processing`；转写阶段：`image-first`、`worker-policy`（宿主负责子代理动作）；知识阶段：`knowledge-model`、`knowledge-chapter-template`；路径阶段：`learning-path`、`learning-path-template`；讲义阶段：`chapter-writing`、`lesson-pipeline`、`lesson-writing-policy`、`lesson-visual-policy`、`learning-chapter-template`；卡片阶段：`core-cards`、`obsidian-links`、`core-card-template`；交付阶段：`quality-checks`、`delivery-layout`。当前规范若描述手动 `pump`、`mark-running`、`collect`、`watchdog.py` 或 skill 加载，以本内置工作流为准。
 
 应用资源保留原版检查脚本和模板的契约。转写准备、诊断、合成由 `course_workflow` 直接执行；知识合并、讲义准备与提交、卡片收口、链接重建、最终校验和打包使用 `course_workflow run-step` 的白名单步骤（见工具 schema 中的 `step` 枚举）。主代理仍需按规范编写内容并保存真实文件，机械步骤只能在相应阶段执行，最终以宿主 `complete-stage` 的校验结果为准。资料盘点的输入路径需来自用户附加的实际文件；不要把课程目录中任意文件当作已确认资料。模型 API 用量由桌面会话显示实际 token，不编造账单金额。未来 Obsidian 阅读和学习功能应通过课程索引与稳定块 ID 对接，不改变现有课程包的来源证据。
 

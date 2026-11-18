@@ -15,6 +15,7 @@ import { newEnglishPage } from './support.ts'
 import { CoursePresentationService } from '../../desktop-host/src/course-presentation.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
+const toolkit = new URL('../../desktop/resources/skills/study-explain/visual-toolkit/parameter-demo.html', import.meta.url)
 const explainInstructions = '## 设计对话内演示'
 
 const avlQuestion = 'AVL 树以 30 为根，右孩子是 40，40 的左孩子是 35、右孩子是 50。左旋时为什么 35 要换到 30 右侧？请演示。'
@@ -36,7 +37,7 @@ function avlDisplay() {
   ]
   const frames = [before, before, after].map((nodes, index) => {
     const preview = index === 1
-    const edges = nodes.flatMap(node => {
+    const edges = nodes.flatMap((node) => {
       if (node.parent === null) return []
       const parent = nodes.find(item => item.id === node.parent)!
       return [`<line id="edge-${parent.id}-${node.id}" x1="${parent.x}" y1="${parent.y}" x2="${node.x}" y2="${node.y}"/>`]
@@ -58,13 +59,14 @@ function avlDisplay() {
     </svg>`
     return { svg, label }
   })
-  return { title: 'AVL 左旋', frames, controls: 'steps' }
+  return { id: 'avl-rotation', title: 'AVL 左旋', frames, controls: 'steps' }
 }
 
 class StudioRequestAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   release: (() => void) | undefined
   citationReply: string | undefined
+  tutorGates: { reasoning: Promise<void>; reply: Promise<void> } | undefined
   semanticFixture = false
 
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
@@ -77,22 +79,49 @@ class StudioRequestAdapter extends LlmAdapter {
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
+    if (this.tutorGates !== undefined && options.messages.some(message => message.role === 'user'
+      && message.content.some(block => block.type === 'text' && block.text === 'Tutor breathing regression'))) {
+      const gates = this.tutorGates
+      const reasoning = 'Tutor private reasoning fixture.'
+      const first = 'First streamed sentence.'
+      const last = ' The answer is complete.'
+      yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+      yield { type: 'reasoning-delta', index: 0, text: reasoning }
+      await gates.reasoning
+      yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: reasoning } }
+      yield { type: 'block-start', index: 1, blockType: 'text' }
+      yield { type: 'text-delta', index: 1, text: first }
+      await gates.reply
+      yield { type: 'text-delta', index: 1, text: last }
+      yield { type: 'block-end', index: 1, block: { type: 'text', text: first + last } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
     const lastUser = options.messages.findLastIndex(message => message.role === 'user'
       && message.content.some(block => block.type === 'text' && (block.text.includes(explainInstructions) || block.text.includes(avlQuestion))))
     const userText = options.messages[lastUser]?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? ''
     const results = options.messages.slice(lastUser + 1).filter(message => message.role === 'tool')
     const isAvlDemo = userText.includes(avlQuestion)
-    if ((isAvlDemo || userText.includes(explainInstructions)) && results.length < 3) {
+    if ((isAvlDemo || userText.includes(explainInstructions)) && results.length < (isAvlDemo ? 4 : 3)) {
       const id = ToolCallId('studio-study-' + results.length)
       const name = results.length < 2 ? 'study_skill' : 'study_show'
-      const args = JSON.stringify(results.length === 0 ? {} : results.length === 1 ? { name: 'study-explain' } : isAvlDemo ? avlDisplay() : { title: 'Source positions', controls: 'playback', intervalMs: 1000, frames: [
+      const args = JSON.stringify(results.length === 0 ? {} : results.length === 1 ? { name: 'study-explain' } : isAvlDemo ? (results.length === 2 ? avlDisplay()
+        : { id: 'slope', title: 'Slope demo', html: await readFile(toolkit, 'utf8') }) : { id: 'source-positions', title: 'Source positions', controls: 'playback', intervalMs: 1000, frames: [
         { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="red"/></svg>', label: 'First visual' },
         { path: '附件/example-frame.png', label: 'Second visual' },
         { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><circle cx="12" cy="12" r="9"/></svg>', label: 'Third visual' },
       ] })
-      yield { type: 'block-start', index: 0, blockType: 'tool-call' }
-      yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: args }
-      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: args } }
+      const prose = isAvlDemo && results.length >= 2
+        ? results.length === 2 ? '35 大于 30、小于 40，所以它转到 30 的右侧。' : 'Compare that discrete change to a continuous slope.'
+        : undefined
+      const index = prose === undefined ? 0 : 1
+      if (prose !== undefined) {
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: prose } }
+      }
+      yield { type: 'block-start', index, blockType: 'tool-call' }
+      yield { type: 'tool-call-delta', index, id, name, argumentsDelta: args }
+      yield { type: 'block-end', index, block: { type: 'tool-call', id, name, arguments: args } }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
       return
     }
@@ -136,10 +165,11 @@ class StudioRequestAdapter extends LlmAdapter {
         type: 'text',
         text:
           semanticReply ??
-          (isAvlDemo ? '35 大于 30、小于 40，所以它转到 30 的右侧。' : undefined) ??
+          (isAvlDemo ? 'Both demonstrations finish in the reply.' : undefined) ??
           (JSON.stringify(options.messages).includes('Course citation regression')
             ? (this.citationReply ?? 'No citation fixture')
-            : 'Studio model request accepted.'),
+            : userText.includes(explainInstructions) ? 'Studio model request accepted.\n\n```study-visual\nsource-positions\n```'
+              : 'Studio model request accepted.'),
       },
     }
     if (longReasoning)
@@ -559,7 +589,17 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
     const course = await library.create('AVL lesson')
     await library.createFile(course.id, '学习文档/01-AVL.md', false)
     const document = await library.read(course.id, '学习文档/01-AVL.md')
-    await library.save(course.id, document.path, '# AVL left rotation\n\nExplore the transfer of the middle subtree.', document.version)
+    const visualDirectory = join(library.root, course.id, '附件', '可视化')
+    await mkdir(visualDirectory, { recursive: true })
+    await copyFile(toolkit, join(visualDirectory, 'slope.html'))
+    await writeFile(join(visualDirectory, 'generated.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><style>rect { fill: blue }</style><rect width="12" height="12"/></svg>')
+    await writeFile(join(visualDirectory, 'original.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'))
+    const figure = (path: string, alt: string) => '\n\n```course-figure\n' + JSON.stringify({ path, alt }) + '\n```\n\n'
+    await library.save(course.id, document.path, '# AVL left rotation\n\nRead the original plot first.'
+      + figure('附件/可视化/original.png', 'Original figure') + 'Explore the model.'
+      + figure('附件/可视化/generated.svg', 'Generated SVG')
+      + figure('附件/可视化/slope.html', 'Course slope demo')
+      + figure('附件/可视化/missing.png', 'Missing source plot') + 'Resume the lesson.', document.version)
     const learning = await library.session(course.id, 'learning')
     await scaffold.ctx.sessionController.selectModel({
       sessionId: learning.sessionId,
@@ -574,12 +614,50 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       await page.goto(scaffold.authenticatedUrl)
       await page.getByRole('button', { name: course.name, exact: true }).click()
       await page.getByRole('heading', { name: 'AVL left rotation', exact: true }).waitFor()
+      const lesson = page.locator('article[data-course-document]')
+      await expect.poll(() => lesson.getByRole('img', { name: 'Original figure' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
+      await lesson.getByText(/Missing source plot/u).waitFor()
+      const figurePixel = await lesson.getByRole('img', { name: 'Generated SVG' }).evaluate(async (image: HTMLImageElement) => {
+        await image.decode()
+        const context = window.document.createElement('canvas').getContext('2d')!
+        context.drawImage(image, 0, 0)
+        return Array.from(context.getImageData(5, 5, 1, 1).data)
+      })
+      expect(figurePixel).toEqual([0, 0, 255, 255])
+      await lesson.frameLocator('iframe[title="Course slope demo"]').locator('#value').waitFor()
+      const order = await lesson.locator('p, figcaption, iframe').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() || node.getAttribute('title')))
+      expect(order.indexOf('Read the original plot first.')).toBeLessThan(order.indexOf('Original figure'))
+      expect(order.indexOf('Original figure')).toBeLessThan(order.indexOf('Explore the model.'))
       await page.getByRole('button', { name: 'Open learning assistant', exact: true }).click()
       await page.locator('[contenteditable="true"]:visible').last().fill(avlQuestion)
       await page.getByRole('button', { name: 'Send message', exact: true }).click()
-      await page.getByText('35 大于 30、小于 40，所以它转到 30 的右侧。', { exact: true }).waitFor()
+      await page.getByText('Both demonstrations finish in the reply.', { exact: true }).waitFor()
 
       const display = page.locator('figure').filter({ hasText: 'AVL 左旋' })
+      const slope = page.frameLocator('iframe[title="Slope demo"]')
+      await slope.getByRole('slider').waitFor()
+      const isolated = await slope.locator('body').evaluate(async () => {
+        let denied = false
+        try { void window.parent.document } catch { denied = true }
+        const fetched = await fetch('/api/better-learning/courses').then(() => true, () => false)
+        return { denied, fetched }
+      })
+      expect(isolated).toEqual({ denied: true, fetched: false })
+      await expect.poll(() => slope.locator('#value').textContent()).toBe('1.0')
+      const beforeSlope = await slope.locator('#line').getAttribute('y2')
+      await slope.getByRole('slider').press('Home')
+      await expect.poll(() => slope.locator('#value').textContent()).toBe('-2.0')
+      expect(await slope.locator('#line').getAttribute('y2')).not.toBe(beforeSlope)
+      const positions = await page.locator('[data-conversation-scroll]').last().locator('p, figcaption').evaluateAll(nodes => nodes.map(node => node.textContent?.trim()))
+      const answer = positions.indexOf('35 大于 30、小于 40，所以它转到 30 的右侧。')
+      const avl = positions.indexOf('AVL 左旋')
+      const explanation = positions.indexOf('Compare that discrete change to a continuous slope.')
+      const demo = positions.indexOf('Slope demo')
+      expect(answer).toBeGreaterThanOrEqual(0)
+      expect(answer).toBeLessThan(avl)
+      expect(avl).toBeLessThan(explanation)
+      expect(explanation).toBeLessThan(demo)
+      expect(demo).toBeLessThan(positions.indexOf('Both demonstrations finish in the reply.'))
       const readFrame = (label: string) => display.getByRole('img', { name: label, exact: true }).evaluate(async (image: HTMLImageElement) => {
         await image.decode()
         const svg = new DOMParser().parseFromString(await (await fetch(image.currentSrc)).text(), 'image/svg+xml')
@@ -604,8 +682,31 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       expect(await previous.locator('svg').count()).toBe(1)
       expect(await next.locator('svg').count()).toBe(1)
       await display.getByText('Step 1 / 3', { exact: true }).waitFor()
-      await next.click()
+      const first = display.getByRole('img', { name: avlLabels[0] })
+      const stableGeometry = () => display.evaluate((element) => {
+        const image = element.querySelector<HTMLImageElement>('img[alt]:not([aria-hidden])')!
+        const label = element.querySelector('[aria-live="polite"]')!
+        const card = element.getBoundingClientRect()
+        return { imageHeight: image.getBoundingClientRect().height, labelTop: label.getBoundingClientRect().top - card.top }
+      })
+      const startGeometry = await stableGeometry()
+      let releaseFrame!: () => void
+      const delay = new Promise<void>((resolve) => { releaseFrame = resolve })
+      await page.route('**/api/better-learning/study-media?*', async (route) => {
+        await delay
+        await route.continue()
+      }, { times: 1 })
+      try {
+        await next.click()
+        await display.locator('[data-pending-frame="true"]').waitFor({ state: 'attached' })
+        expect(await first.isVisible()).toBe(true)
+        expect(await first.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+        expect(await stableGeometry()).toEqual(startGeometry)
+      } finally {
+        releaseFrame()
+      }
       await display.getByText('Step 2 / 3', { exact: true }).waitFor()
+      expect(await stableGeometry()).toEqual(startGeometry)
       const preview = await readFrame(avlLabels[1])
       expect(preview.edges).toEqual(initial.edges)
       expect(preview.pixels[2]).toEqual([245, 158, 11, 255])
@@ -786,6 +887,64 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       await browser.close()
     }
   })
+  it('persists hidden tutor reasoning and replaces it with dots before streamed text', async () => {
+    const course = await library.create('Tutor thinking regression')
+    await library.createFile(course.id, '学习文档/01-Thinking.md', false)
+    const lesson = await library.read(course.id, '学习文档/01-Thinking.md')
+    await library.save(course.id, lesson.path, '# Tutor thinking regression', lesson.version)
+    const { sessionId } = await library.session(course.id, 'learning')
+    await scaffold.ctx.sessionController.selectModel({ sessionId, provider: 'studio-prompt-test', model: 'studio-model' })
+    let releaseReasoning!: () => void
+    let releaseReply!: () => void
+    adapter.tutorGates = {
+      reasoning: new Promise((resolve) => { releaseReasoning = resolve }),
+      reply: new Promise((resolve) => { releaseReply = resolve }),
+    }
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      const settings = () => page.getByRole('button', { name: 'Settings', exact: true }).click()
+      const toggle = page.getByRole('switch', { name: 'Hide learning assistant reasoning', exact: true })
+      await settings()
+      await toggle.waitFor()
+      expect(await toggle.getAttribute('aria-checked')).toBe('false')
+      await toggle.click()
+      await page.reload()
+      await settings()
+      await toggle.waitFor()
+      expect(await toggle.getAttribute('aria-checked')).toBe('true')
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      await page.getByRole('heading', { name: course.name, exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Open learning assistant', exact: true }).click()
+      const tutor = page.getByRole('complementary', { name: 'Course right sidebar', exact: true })
+      await tutor.locator('[contenteditable="true"]:visible').last().fill('Tutor breathing regression')
+      await tutor.getByRole('button', { name: 'Send message', exact: true }).click()
+      const dots = tutor.getByRole('status', { name: 'Thinking', exact: true })
+      await dots.waitFor()
+      expect(await dots.locator('span').count()).toBe(3)
+      expect(await dots.locator('span').first().evaluate(element => getComputedStyle(element).animationName)).not.toBe('none')
+      expect(await tutor.getByText('Tutor private reasoning fixture.').count()).toBe(0)
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      expect(await dots.locator('span').first().evaluate(element => getComputedStyle(element).animationName)).toBe('none')
+
+      releaseReasoning()
+      await tutor.getByText('First streamed sentence.', { exact: true }).waitFor()
+      await dots.waitFor({ state: 'detached' })
+      expect(await tutor.getByText(/The answer is complete/u).count()).toBe(0)
+      releaseReply()
+      await tutor.getByText('First streamed sentence. The answer is complete.', { exact: true }).waitFor()
+      expect(await tutor.getByText('Tutor private reasoning fixture.').count()).toBe(0)
+    } finally {
+      releaseReasoning()
+      releaseReply()
+      adapter.tutorGates = undefined
+      await browser.close()
+    }
+  })
+
   it('keeps the composer at the viewport floor while reasoning expands and scrolling changes', async () => {
     const course = await library.create('Composer expansion regression')
     const { sessionId } = await library.session(course.id, 'generation')

@@ -13,7 +13,7 @@ import {
   parseGraphLayout,
   type CourseGraphSnapshot,
 } from './course-graph-cache.ts'
-import { resolveCourseLink, STUDY_MEDIA_TYPES, type StudyMediaType } from '@deepseek-ai/dsh-util-course-document'
+import { resolveCourseLink, STUDY_MEDIA_TYPES, STUDY_PAGE_TYPE, type StudyMediaType } from '@deepseek-ai/dsh-util-course-document'
 import type {
   CourseGraphData,
   CourseGraphNote,
@@ -451,9 +451,19 @@ export class CourseLibrary {
     return { data: await readFile(target), type }
   }
 
-  /** Keep the exact bytes associated with a published frame. */
-  async saveStudyMedia(id: string, data: Uint8Array, type: StudyMediaType): Promise<string> {
-    const extension = Object.keys(STUDY_MEDIA_TYPES).find(ext => STUDY_MEDIA_TYPES[ext as keyof typeof STUDY_MEDIA_TYPES] === type)
+  /** Read a referenced standalone course demo through the course's existing path boundary. */
+  async courseDemo(id: string, path: string): Promise<Uint8Array> {
+    if (!path.startsWith('附件/可视化/') || extname(path).toLowerCase() !== '.html')
+      throw new CourseLibraryError('Unsupported course demo path', 415)
+    const target = await this.safe(id, path)
+    const info = await lstat(target)
+    if (!info.isFile() || info.size > 8 * 1024 * 1024) throw new CourseLibraryError('Invalid course demo file', 404)
+    return await readFile(target)
+  }
+
+  /** Keep the exact bytes associated with a published frame or demo. */
+  async saveStudyMedia(id: string, data: Uint8Array, type: StudyMediaType | typeof STUDY_PAGE_TYPE): Promise<string> {
+    const extension = type === STUDY_PAGE_TYPE ? '.html' : Object.keys(STUDY_MEDIA_TYPES).find(ext => STUDY_MEDIA_TYPES[ext as keyof typeof STUDY_MEDIA_TYPES] === type)
     if (extension === undefined) throw new CourseLibraryError('Unsupported study media type', 415)
     const asset = createHash('sha256').update(data).digest('hex') + extension
     const target = join(await this.metadata(id, 'study-media'), asset)
@@ -461,9 +471,9 @@ export class CourseLibrary {
     return asset
   }
 
-  async studyMedia(id: string, asset: string): Promise<{ data: Uint8Array; type: StudyMediaType }> {
+  async studyMedia(id: string, asset: string): Promise<{ data: Uint8Array; type: StudyMediaType | typeof STUDY_PAGE_TYPE }> {
     const extension = extname(asset)
-    const type = STUDY_MEDIA_TYPES[extension as keyof typeof STUDY_MEDIA_TYPES]
+    const type = extension === '.html' ? STUDY_PAGE_TYPE : STUDY_MEDIA_TYPES[extension as keyof typeof STUDY_MEDIA_TYPES]
     if (type === undefined || !/^[a-f0-9]{64}\.[a-z]+$/u.test(asset)) throw new CourseLibraryError('Invalid study media identity', 404)
     const target = join(await this.metadata(id, 'study-media'), asset)
     const info = await lstat(target)

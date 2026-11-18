@@ -23,7 +23,9 @@ Better Learning Studio 为每门课自动创建独立 Workspace，目录统一�
 
 Studio 的选区浮条使用内置学习技能，开发时在 [`apps/desktop/resources/skills`](../apps/desktop/resources/skills) 维护，打包后随应用放入 `resources/skills`。在 `study-explain`、`study-example`、`study-summarize`、`study-quiz` 和 `study-discuss` 子目录分别放入带 `name` 和 `description` 的 `SKILL.md`，技能名称与子目录一致。当前版本缺少技能时，浮条提示对应路径。
 
-学习助手可以用 `study_skill` 列出或加载内置技能，用 `course_read` 读取本课 Markdown，并用 `study_show` 发布画面。每个 `frames` 条目接受课程相对图片路径 `path` 或自包含 SVG 字符串 `svg`，以及可选画面标签 `label`。单帧直接显示，多帧默认使用 `steps`，通过左右箭头切换离散步骤。`playback` 另提供播放和暂停，`intervalMs` 指定播放间隔。`choices` 用于切换具名情形，`slider` 用于浏览连续参数的采样值。切换控件会显示对应画面，历史对话可重放发布时保存的媒体。
+学习助手可以用 `study_skill` 列出或加载内置技能，用 `course_read` 读取本课 Markdown，并用 `study_show` 发布画面。每个 `frames` 条目接受课程相对图片路径 `path` 或自包含 SVG 字符串 `svg`，以及可选画面标签 `label`。单帧直接显示，多帧默认使用 `steps`，通过左右箭头切换离散步骤。`playback` 另提供播放和暂停，`intervalMs` 指定播放间隔。`choices` 用于切换具名情形，`slider` 用于浏览连续参数的采样值。切换控件会显示对应画面，历史对话可重放发布时保存的媒体。为每张图设置 `id`，并把它放进正文相应位置的 `study-visual` 围栏。用 `html` 发布自包含交互页，Studio 在隔离的框架中运行。[演示工具包](../apps/desktop/resources/skills/study-explain/visual-toolkit/parameter-demo.html)提供可运行的参数示例。
+
+生成讲义时，[图解写作规范](../apps/desktop/resources/workflows/better-learning/references/lesson-visual-policy.md)支持新绘制的 SVG、交互网页和已分配来源单元中的原图。提交后媒体单独存入 `附件/可视化/`，正文在原位置保留 `course-figure` 引用。缺图时阅读器显示替代文字。
 
 学习助手回答下的笔记图标提供单选/多选，按对话顺序去除完全重复的答案，生成可编辑的 Markdown 整理预览；此步骤保留原答内容，不额外调用模型改写。确认后才写入笔记，每个学习文档首次保存为 `笔记/<文档名>-笔记.md`，后续追加并保留已有正文；新课程不预建笔记文件。同名学习文档的笔记使用源路径摘要区分。宿主投影只提供学习 Session 已结束轮次的最终正文，不导出思考、工具和自动提示词；写入再次核验课程、Session、原文及答案身份。操作 UUID 和内容摘要使同次网络重试不重复追加，冲突保留预览，已有笔记写前留快照。
 

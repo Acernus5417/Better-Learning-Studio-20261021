@@ -23,6 +23,8 @@ import {
 import type { MarkdownFileMentions, MarkdownLabels, MarkdownPathImages, MarkdownRenderContext, ReferenceTargets } from './render.tsx'
 import 'katex/dist/katex.min.css'
 import css from './MarkdownText.module.css'
+import { MarkdownDelegateProvider, useMarkdownDelegate } from './MarkdownDelegate.tsx'
+import type { MarkdownDelegate } from './MarkdownDelegate.tsx'
 
 export type { MarkdownCodeLabels, MarkdownFileMentions, MarkdownLabels, MarkdownPathImages } from './render.tsx'
 
@@ -172,7 +174,7 @@ class StreamingRenderer {
  * absolute HTTP(S) images render directly.
  */
 export const MarkdownText = memo(function MarkdownText({
-  text, streaming = false, labels, fileMentions, pathImages, variant = 'body',
+  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', renderFence,
 }: {
   text: string
   streaming?: boolean
@@ -180,6 +182,7 @@ export const MarkdownText = memo(function MarkdownText({
   fileMentions?: MarkdownFileMentions | undefined
   pathImages?: MarkdownPathImages | undefined
   variant?: 'body' | 'compact'
+  renderFence?: MarkdownDelegate['renderFence']
 }) {
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownLabels>(labels)
@@ -194,6 +197,9 @@ export const MarkdownText = memo(function MarkdownText({
     }
     return streamRef.current.render(text)
   }, [text, streaming, labels, fileMentions, pathImages])
-  return <div className={clsx(css.markdown, variant === 'compact' && css.compact)}
+  const delegate = useMarkdownDelegate()
+  const body = <div className={clsx(css.markdown, variant === 'compact' && css.compact)}
     data-markdown-variant={variant === 'compact' ? variant : undefined}>{children}</div>
+  return renderFence === undefined ? body
+    : <MarkdownDelegateProvider {...delegate} renderFence={renderFence}>{body}</MarkdownDelegateProvider>
 })

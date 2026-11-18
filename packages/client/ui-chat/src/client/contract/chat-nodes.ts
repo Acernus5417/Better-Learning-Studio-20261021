@@ -21,7 +21,10 @@ export interface ChatConversationViewNode extends ConversationViewNode {
 }
 
 /** Merge-extensible payload registry keyed by final Chat renderer kind. */
-export interface ChatNodeDataMap {}
+export interface ChatNodeDataMap {
+  /** Published tool output anchored by its domain's conversation definition. */
+  'inline-result': { readonly presentation: string; readonly turn: number; readonly resultSeq: number }
+}
 
 /** Renderer kinds contributed by the currently installed Chat business modules. */
 export type ChatNodeKind = Extract<keyof ChatNodeDataMap, string>

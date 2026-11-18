@@ -2,7 +2,7 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { loadCourseGraphSettings, saveCourseGraphSettings, defaultCourseGraphSettings } from './graph-settings.ts'
-import { createStudioMarkdownPreference, MarkdownPreference } from './Presentation.tsx'
+import { createStudioDisplayPreference, createStudioMarkdownPreference, StudioDisplayPreference } from './Presentation.tsx'
 import { CourseNoteAction, CourseNoteToast, type CourseNoteTarget } from './Notes.tsx'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
@@ -29,8 +29,9 @@ import { createCourseViewStore } from './store.ts'
 import { en, zh } from './locales.ts'
 import { CourseQuoteChip, courseQuoteRule, parseCourseQuoteRef, type CourseQuoteRef } from './quotes.tsx'
 import type { CourseData } from './resources.ts'
-import { hiddenStudyActionDefinition, retiredExplanationContextRule } from './study-chat.ts'
-import { CourseStudyDisplay } from './StudyDisplay.tsx'
+import { hiddenStudyActionDefinition, publishedStudyVisualDefinition, retiredExplanationContextRule } from './study-chat.ts'
+import { STUDY_DISPLAY_RESULT, STUDY_VISUAL_FENCE } from '@deepseek-ai/dsh-util-course-document'
+import { PublishedStudyVisual, InlineStudyVisual } from './StudyDisplay.tsx'
 import { resolveTutorFile } from './chat-links.ts'
 import type { UiWorkspaceService } from '../navigation.ts'
 
@@ -73,6 +74,7 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
   const noteToast = createSnapshotStore<{ readonly path: string; readonly seq: number } | null>(null)
   let toastSeq = 0
   const markdown = createStudioMarkdownPreference()
+  const reasoning = createStudioDisplayPreference('better-learning.hide-tutor-reasoning', false)
   ctx.effect(() => {
     const publish = (): void => {
       document.documentElement.dataset.studioMarkdown = markdown.source.getSnapshot() ? 'on' : 'off'
@@ -84,18 +86,15 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
       delete document.documentElement.dataset.studioMarkdown
     }
   }, 'course: shared Markdown presentation')
-  ctx.slots.inject('settings.general.item', () =>
-    ctx.slots.register(
-      {
-        name: 'settings.general.item',
-        id: 'studio-markdown',
-        order: 25,
-        locale: 'course',
-        inject: () => ({ hooks: { markdownBeauty: markdown.source }, setEnabled: markdown.set }),
-      },
-      MarkdownPreference,
-    ),
-  )
+  for (const [id, label, order, preference] of [
+    ['studio-markdown', 'markdownBeauty', 25, markdown],
+    ['study-reasoning', 'hideTutorReasoning', 26, reasoning],
+  ] as const) {
+    ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+      name: 'settings.general.item', id, order, locale: 'course',
+      inject: () => ({ label, hooks: { enabled: preference.source }, setEnabled: preference.set }),
+    }, StudioDisplayPreference))
+  }
   const resources = courseResourceOwner(ctx)
   const t = ctx.locale.bind('course')
   ctx.effect(() => ctx.locale.register('course', { zh, en }), 'course: dictionaries')
@@ -205,12 +204,12 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
           code === 'COURSE_STUDY_SKILL_MISSING'
             ? t('studySkillMissing', { name: studyActionSkill(kind) })
             : code === 'COURSE_STUDY_BUSY'
-            ? t('actionBusy')
-            : code === 'COURSE_STUDY_MODEL_UNAVAILABLE'
-              ? t('modelUnavailable')
-              : reason instanceof Error && code === undefined
-                ? reason.message
-                : t('actionUnavailable')
+              ? t('actionBusy')
+              : code === 'COURSE_STUDY_MODEL_UNAVAILABLE'
+                ? t('modelUnavailable')
+                : reason instanceof Error && code === undefined
+                  ? reason.message
+                  : t('actionUnavailable')
         if (view.getSnapshot().selectedId === id) view.actions.patch({ notice: message })
       } finally {
         if (view.getSnapshot().selectedId === id) view.actions.patch({ studyPending: false })
@@ -388,9 +387,13 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
   )
   ctx.effect(() => ctx.uiConversation.userText.register(courseQuoteRule), 'course: durable source chips')
   ctx.effect(() => ctx.uiConversation.userText.register(retiredExplanationContextRule), 'course: hide retired context in history')
-  ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
-    name: 'conversation.chat.turnTail', id: 'course-study-display', locale: 'course',
-  }, CourseStudyDisplay))
+  ctx.effect(() => ctx.uiConversation.events.register(publishedStudyVisualDefinition), 'course: automatic visual anchors')
+  ctx.slots.inject('conversation.chat.inline-result', () => ctx.slots.register({
+    name: 'conversation.chat.inline-result', key: STUDY_DISPLAY_RESULT, locale: 'course',
+  }, PublishedStudyVisual))
+  ctx.slots.inject('conversation.chat.assistant.fence', () => ctx.slots.register({
+    name: 'conversation.chat.assistant.fence', key: STUDY_VISUAL_FENCE, locale: 'course',
+  }, InlineStudyVisual))
   ctx.slots.inject('conversation.user.text.node', () =>
     ctx.slots.register(
       {
@@ -510,6 +513,8 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
     ),
   )
   ctx.slots.inject('course.study.conversation', () =>
-    ctx.slots.register({ name: 'course.study.conversation' }, CourseConversation),
+    ctx.slots.register({
+      name: 'course.study.conversation', inject: () => ({ hooks: { hideReasoning: reasoning.source } }),
+    }, CourseConversation),
   )
 }

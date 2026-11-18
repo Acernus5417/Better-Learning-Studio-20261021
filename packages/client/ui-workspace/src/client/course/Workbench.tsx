@@ -139,19 +139,22 @@ export function CourseSidebar(props: CourseSidebarProps) {
 function FixedCourseChat(props: ConversationViewsProps) {
   return (
     <div className={css.studyMessages} data-conversation-region="view">
-      {props.renderSlot('conversation.session', { view: 'chat' })}
+      {props.renderSlot('conversation.session', { view: 'chat', hideReasoning: props.hideReasoning })}
     </div>
   )
 }
 export function CourseConversation({
   useSession,
   renderFactorySlot,
-}: PropsRuntime<'course.study.conversation'> & PropsRenderFactories) {
+  useHideReasoning,
+}: PropsRuntime<'course.study.conversation'> & PropsRenderFactories
+  & InjectFace<{ hooks: { hideReasoning: HostObservable<boolean> } }>) {
+  const hideReasoning = useHideReasoning(value => value)
   const session = useSession(s => s)
   const phase = session.openState === 'loading' ? 'settling' : 'active'
   return renderFactorySlot(
     'conversation.content',
-    { variant: 'embedded', phase, hero: false },
+    { variant: 'embedded', phase, hero: false, hideReasoning },
     { slots: { views: FixedCourseChat } },
   )
 }

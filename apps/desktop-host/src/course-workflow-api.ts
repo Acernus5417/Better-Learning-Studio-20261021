@@ -52,6 +52,7 @@ const COURSE_GUIDES = {
   'chapter-writing': 'references/chapter-writing.md',
   'lesson-pipeline': 'references/lesson-pipeline.md',
   'lesson-writing-policy': 'references/lesson-writing-policy.md',
+  'lesson-visual-policy': 'references/lesson-visual-policy.md',
   'learning-chapter-template': 'assets/templates/learning-chapter.md',
   'core-cards': 'references/core-cards.md',
   'obsidian-links': 'references/obsidian-links.md',

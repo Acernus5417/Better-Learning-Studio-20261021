@@ -228,6 +228,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /** Ordered extensions for a finalized assistant answer, independent of the rendering target. */
     'conversation.chat.assistant-actions': { kind: 'list'; scope: 'session'; owner: AssistantActionOwnerProps }
     'conversation.chat.turnTail': { kind: 'list'; scope: 'session'; owner: TurnTailOwnerProps }
+    /** Assistant Markdown blocks keyed by fence language. */
+    'conversation.chat.assistant.fence': { kind: 'keyed'; scope: 'session'; owner: { readonly turn: number; readonly step: number; readonly value: string } }
+    /** Published tool content rendered at its result event, keyed by presentation kind. */
+    'conversation.chat.inline-result': { kind: 'keyed'; scope: 'session'; owner: { readonly turn: number; readonly resultSeq: number } }
     /** One business-owned inline renderer for a pure JSON text node. */
     'conversation.user.text.node': {
       kind: 'keyed'
@@ -242,7 +246,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'conversation.session': {
       kind: 'single'
       scope: 'session'
-      owner: { view?: string }
+      owner: { view?: string; hideReasoning?: boolean | undefined }
     }
     /** Resident navigation container, including when no Session is selected. */
     'conversation.header': { kind: 'single'; scope: 'session-maybe' }
@@ -352,7 +356,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       inject: ConversationInjected
       locale: 'conversation'
       slots: {
-        views: { scope: 'session' }
+        views: { scope: 'session'; props: { hideReasoning?: boolean | undefined } }
         widthControls: { scope: 'root'; props: ConversationWidthControlsInputProps }
       }
     }
@@ -424,6 +428,8 @@ export interface InputZone {
 
 /** Conversation View entries obtain their data from registered standard hooks. */
 export interface ConvViewOwnerProps {
+  /** Show a minimal running indicator in place of reasoning and work details. */
+  readonly hideReasoning?: boolean | undefined
   /** Open a tool call's inspector when an inspection target is available. */
   inspectCall: ((callId: string) => void) | undefined
   /** Focus request addressed to the selected View. */
@@ -572,6 +578,7 @@ export type ConversationSlotProps = PropsRuntime<'main.conversation'> &
 /** Inputs shared by main and embedded Conversation content occurrences. */
 export interface ConversationContentInputProps {
   variant: 'main' | 'embedded'
+  hideReasoning?: boolean | undefined
   phase: 'settling' | 'hero' | 'active'
   hero: boolean
 }

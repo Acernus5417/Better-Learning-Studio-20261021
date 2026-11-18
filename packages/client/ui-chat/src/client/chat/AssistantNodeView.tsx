@@ -1,14 +1,14 @@
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo, type ReactNode } from 'react'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ChatNodeViewProps, PresentationInjected, TurnTailOwnerProps } from '../contract/slots.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 
 type AssistantNodeViewProps = ChatNodeViewProps<'assistant-step'> & InjectFace<PresentationInjected>
-  & PropsRenderSlots<'conversation.chat.reasoning.body' | 'conversation.chat.message.images'>
+  & PropsRenderSlots<'conversation.chat.reasoning.body' | 'conversation.chat.message.images' | 'conversation.chat.assistant.fence'>
 
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
 export const AssistantNodeView = memo(function AssistantNodeView({
-  node, groupPart, useDisclosure, useGroupAction, useTurnData, turnProcess, openFile, loadImage, fileMentions,
+  node, groupPart, hideReasoning, useDisclosure, useGroupAction, useTurnData, turnProcess, openFile, loadImage, fileMentions,
   usePresentation, renderSlot, t,
 }: AssistantNodeViewProps) {
   const data = node.data
@@ -31,10 +31,13 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     && turnProcess.spec.inlineReasoning
     && !turnProcess.open
   const revealProcess = useCallback(() => { turnProcess?.setOpen(true) }, [turnProcess])
+  const renderFence = useCallback((language: string, value: string, fallback: ReactNode) =>
+    renderSlot('conversation.chat.assistant.fence', { turn: data.turn, step: data.step, value }, { entryKey: language, fallback }), [data.turn, data.step, renderSlot])
   return (
     <AssistantMarkdown
       blocks={data.blocks}
       groupPart={groupPart}
+      hideReasoning={hideReasoning}
       useDisclosure={useDisclosure}
       streaming={data.status === 'running'}
       interrupted={data.status === 'interrupted'}
@@ -45,6 +48,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       renderSlot={renderSlot}
       revealProcess={revealProcess}
       mentions={mentions}
+      renderFence={renderFence}
       t={t}
     />
   )

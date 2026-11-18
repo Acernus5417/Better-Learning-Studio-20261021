@@ -1,5 +1,6 @@
 /** Chat presentation for logged course-selection actions. */
-import type { ConversationNodeDefinition, UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ConversationNodeContext, ConversationNodeDefinition, UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { STUDY_DISPLAY_RESULT } from '@deepseek-ai/dsh-util-course-document'
 
 /** Preserve authored text in historical follow-ups while suppressing the retired internal envelope. */
 export const retiredExplanationContextRule: UserTextRule = {
@@ -15,6 +16,32 @@ export const retiredExplanationContextRule: UserTextRule = {
     if (close < 0) return
     const end = close + closing.length
     return { id: 'text', start: match.index, end, data: { text: text.slice(match.index, end), display: '' } }
+  },
+}
+
+/** Anchor successful visuals outside the collapsed tool details at their publication event. */
+export const publishedStudyVisualDefinition: ConversationNodeDefinition = {
+  kind: 'course-study-visual',
+  target: 'chat',
+  match(event) {
+    if (event.type !== 'tool/result' || event.data.message.isError) return null
+    const meta = event.data.meta
+    return typeof meta === 'object' && meta !== null && 'kind' in meta && meta.kind === STUDY_DISPLAY_RESULT
+      ? { id: String(event.seq), role: 'start' }
+      : null
+  },
+  start: () => null,
+  update: () => null,
+  buildViewNode(context: ConversationNodeContext) {
+    const match = context.start
+    if (match?.event.type !== 'tool/result') return null
+    const { seq, data } = match.event
+    const node = {
+      key: context.key, id: context.id, target: 'chat', kind: 'inline-result',
+      anchorSeq: seq, location: match.location, visibility: 'visible', groupTree: 'turn',
+      data: { presentation: STUDY_DISPLAY_RESULT, turn: data.turn, resultSeq: seq },
+    }
+    return node
   },
 }
 

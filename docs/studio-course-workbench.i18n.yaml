@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/studio-course-workbench.md
 /studio-course-workbench:
-  en: 78e01e95d340b359
-  zh: 98ac7817f56d09c3
+  en: 2f0e78ffae5b835e
+  zh: d039c32644cdc1bd

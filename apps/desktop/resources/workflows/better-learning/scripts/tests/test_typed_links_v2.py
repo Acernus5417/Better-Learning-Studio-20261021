@@ -637,12 +637,14 @@ class AssemblyTest(unittest.TestCase):
 
     def test_assembler_inserts_boundaries_anchors_and_exercises(self):
         from lesson_tasks import assemble_lesson_document
+        from lesson_visuals import compile_figures
         folder = '_工作区/讲义尝试/L-test'
         parts = {
             'S001': [('intro', '---\ntype: lesson\nid: L-03\ntitle: 特征值\norder: 3\nstatus: complete\n---\n\n'
                                '# 第 3 章：特征值\n\n本章目标：理解特征值条件。')],
             'S002': [('knowledge', '## 回顾：矩阵乘法\n\n矩阵乘法把两个矩阵组合成一个新矩阵。')],
-            'S003': [('knowledge', '## 从变换理解特征值\n\n若 Av = λv 且 v ≠ 0，则 λ 是特征值。')],
+            'S003': [('knowledge', '## 从变换理解特征值\n\n若 Av = λv 且 v ≠ 0，则 λ 是特征值。'
+                                   '\n\n```course-svg 变换方向\n<svg xmlns="http://www.w3.org/2000/svg"/>\n```')],
             'S004': [('closing', '## 本章速查\n\n关键条件：v ≠ 0。\n\n'
                                  '## 自测：验证一个方向\n\n令 A = diag(2, 3)，验证 v 是否为特征向量。')],
         }
@@ -674,6 +676,9 @@ class AssemblyTest(unittest.TestCase):
         self.assertIn('EX-L03-001 ^EX-L03-001', assembled)
         self.assertIn('## 本章速查', assembled)
         from obsidian_links import sync_candidate
+        assembled, media = compile_figures(self.course, assembled, [])
+        self.assertEqual(len(media), 1)
+        self.assertLess(assembled.index('```course-figure'), assembled.index('## 本章速查'))
         documents, _graph = sync_candidate(self.course, {'学习文档/03-特征值.md': assembled},
                                            phase='staged')
         self.assertIn('<!-- BL-REL:BEGIN L-03-K-03-04 -->', documents['学习文档/03-特征值.md'])

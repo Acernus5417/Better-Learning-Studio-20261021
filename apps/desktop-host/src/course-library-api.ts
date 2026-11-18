@@ -11,6 +11,7 @@ import { isCourseStudyAction } from '@deepseek-ai/dsh-util-course-document'
 import { courseStudyRepliesProjection, writeCourseNote } from './course-notes.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { runCourseStudyAction, CourseStudyError } from './course-study.ts'
+import { registerCourseDemo } from './course-demo.ts'
 import { installCourseStudyDisplay } from './course-study-display.ts'
 import { registerCourseStudySkill } from './course-study-skill.ts'
 import { watch } from 'node:fs'
@@ -289,7 +290,9 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
             'Content-Type': asset.type,
             'Cache-Control': 'no-store',
             'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Content-Security-Policy': asset.type === 'image/svg+xml'
+              ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+              : "default-src 'none'; sandbox",
           },
         })
       } catch (error) {
@@ -299,5 +302,6 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
       }
     },
   })
+  registerCourseDemo(ctx, library)
   return library
 }

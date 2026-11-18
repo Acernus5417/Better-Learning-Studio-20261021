@@ -15,6 +15,7 @@ from obsidian_links import (LEGACY_BLOCK_RELATIONS, block_ids, build_map, entity
                             validate_candidate, validate_document, validate_links,
                             validate_reference_links)
 from relation_renderer import apply_edits
+from lesson_visuals import compile_figures, publish_figures, source_figures
 from templates import hash_of as template_hash
 from teaching_design import resolve as resolve_teaching, fingerprint as teaching_fingerprint
 from teaching_units import resolve as resolve_units, fingerprint as units_fingerprint, validate_result as validate_unit_result
@@ -398,6 +399,8 @@ def build_lesson_input(course, definition, row, snap, mapping, root, previous=No
     atomic_text(inside(course, inputs['requirements']), snap['requirements'])
     atomic_text(inside(course, inputs['path']), snap['path_excerpt'])
     atomic_text(inside(course, inputs['knowledge']), '\n\n'.join(snap['slices'].values()))
+    inputs['source_figures'] = f'{folder}/来源图片.json'
+    write_json(inside(course, inputs['source_figures']), source_figures(course, snap['knowledge']))
     if snap['prerequisite_slices']:
         inputs['prerequisites'] = f'{folder}/前置知识片段.md'
         atomic_text(inside(course, inputs['prerequisites']), '\n\n'.join(snap['prerequisite_slices'].values()))
@@ -607,11 +610,13 @@ def commit(course, lesson_id, preview=False):
             [b for b in a['allowed_blocks'] if b.startswith('EX-')])
         raw = staged.read_text(encoding='utf-8')
         if not raw.strip(): raise ValueError('Empty output')
+        figures = source_figures(course, current_snapshot['knowledge'])
         documents = {}
         if is_v2(course):
             if '<!-- BL-' in raw:
                 raise ValueError('RESERVED_SYSTEM_MARKUP: 主代理草稿不得包含系统边界或关系区')
             assembled = assemble_lesson_document(course, a, lesson, raw)
+            assembled, visual_assets = compile_figures(course, assembled, figures)
             documents, _graph = sync_candidate(course, {lesson['path']: assembled}, phase='staged')
             # 禁止转写链接只对本讲义生效（知识库侧的 K→SRC 溯源保留），且优先于能力清单报错
             own = [item for item in validate_links(course, documents[lesson['path']], phase='staged',
@@ -632,6 +637,7 @@ def commit(course, lesson_id, preview=False):
                 raise ValueError('UNLINKED_REFERENCE: ' + '; '.join(
                     f"第{item['line']}行 {item['mention']} → {item['entity']}" for item in blocking[:10]))
         else:
+            raw, visual_assets = compile_figures(course, raw, figures)
             validate_frontmatter(raw, lesson)
             if not set(lesson['knowledge_ids']) <= set(block_ids(raw)):
                 raise ValueError('Missing assigned knowledge blocks')
@@ -656,6 +662,7 @@ def commit(course, lesson_id, preview=False):
         # Only this chapter is committed; other documents keep their relation
         # regions until the Obsidian rebuild step, so the knowledge base is never
         # rewritten mid-course (which would stale every remaining chapter).
+        publish_figures(course, visual_assets)
         tx.write(inside(course, lesson['path']), documents[lesson['path']])
         if reviewed:
             from quality_gates import receipt_state, RECEIPTS

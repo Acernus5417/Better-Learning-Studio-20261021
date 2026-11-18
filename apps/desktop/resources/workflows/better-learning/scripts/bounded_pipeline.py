@@ -136,7 +136,10 @@ def provision(course, row, snap):
                        'lessons': links.get('lessons', {}), 'learning_path': links.get('learning_path'),
                        'attachments': links.get('attachments', {})}
         allowed_ids = set(kids + deps) | set(local_links['lessons'])
-        contract = {'lesson_id': row['id'], 'title': row['title'], 'order': row['order'],
+        from lesson_visuals import source_figures
+        contract = {'source_figures': source_figures(Path(course), [by_id[kid] for kid in kids]),
+                    'visual_authoring': 'Use course-svg, course-demo or course-source-figure fences at the teaching location. See visual-policy.md.',
+                    'lesson_id': row['id'], 'title': row['title'], 'order': row['order'],
                     'teaching_design': teaching,
                     'teaching_units': units,
                     'section_id': section['id'], 'kind': section['kind'], 'links': local_links,
@@ -146,6 +149,10 @@ def provision(course, row, snap):
                         manifest['reserved_exercises'] if section['kind'] == 'closing' else []),
                     'system_markup': 'forbidden; assembler owns BL boundaries and identity anchors',
                     'output': {'directory': section['directory'], 'receipt': section['receipt']}}
+        visual_policy = sf + '/visual-policy.md'
+        source_policy = Path(__file__).resolve().parents[1] / 'references/lesson-visual-policy.md'
+        atomic_text(inside(Path(course), visual_policy), source_policy.read_text(encoding='utf-8'))
+        paths.append(visual_policy)
         contract_path = sf + '/writer-contract.json'
         write_json(inside(Path(course), contract_path), contract)
         paths.append(contract_path)
