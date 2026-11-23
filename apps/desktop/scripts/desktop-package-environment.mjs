@@ -33,6 +33,12 @@ export function localMacOSPackageEnvironment(environment = process.env) {
   }
 }
 
+/** Use the standalone Studio app identity and omit hosted release settings. */
+export function standaloneWindowsPackageEnvironment(environment = process.env) {
+  const local = localMacOSPackageEnvironment(environment)
+  return { ...local, DSH_DESKTOP_APP_ID: 'com.betterlearningstudio.desktop', BLS_STANDALONE_INSTALLER: '1' }
+}
+
 /**
  * Read a machine preset when selected, otherwise the target's required dotenv; no ambient release fallback.
  * PACKAGE_TEST_RELEASE_ID overrides the test preset only; blank retains its configured ID.
@@ -75,7 +81,7 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
     settings.DOWNLOAD_TEST_RELEASE_ID = releaseId
   }
   return {
-    ...Object.fromEntries(Object.entries(environment).filter(([name]) => !AMBIENT_RELEASE_SETTING.test(name))),
+    ...Object.fromEntries(Object.entries(environment).filter(([name]) => !AMBIENT_RELEASE_SETTING.test(name) && name !== 'BLS_STANDALONE_INSTALLER')),
     ...settings,
     ...(environment.DSH_DESKTOP_UPDATE_CHANNEL === undefined ? {} : { DSH_DESKTOP_UPDATE_CHANNEL: environment.DSH_DESKTOP_UPDATE_CHANNEL }),
     ...(preset === undefined ? {} : { DSH_PACKAGING_PRESET: preset }),
@@ -136,7 +142,8 @@ function requireReadableFile(environment, name) {
 export function validateDesktopPackageEnvironment(environment, target, options = {}) {
   resolveDesktopAppId(environment)
   resolveNpmRegistry(environment)
-  if (target.platform !== 'darwin' || !options.unsigned) resolveDesktopPolicyEnvironment(environment)
+  const standalone = target.platform === 'win32' && options.unsigned && environment.BLS_STANDALONE_INSTALLER === '1'
+  if (!standalone && (target.platform !== 'darwin' || !options.unsigned)) resolveDesktopPolicyEnvironment(environment)
   if (target.platform === 'darwin') resolveMacOSPackageSettings(environment)
   else resolveWindowsPackageSettings(environment)
   if (options.unsigned) return

@@ -47,7 +47,7 @@ function turnOf(node: ChatNode | undefined): number | undefined {
  * only seats whose visibility actually changes.
  */
 export const ChatNodeSeat = memo(function ChatNodeSeat({
-  nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
+  nodeKey, groupPart, hideReasoning, useChatNode, useChatNodeProcess, usePresentation,
   cwd, openFile, inspectCall, forkAt,
   loadImage, fileMentions, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
 }: ChatNodeSeatProps) {
@@ -72,6 +72,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   // A loaded end makes a partial historical Turn eligible without its start.
   const processWindowReady = processSpec !== undefined
     && processPresentation !== undefined
+    && !hideReasoning
     && foldCompleted
     && processPresentation.turn === processSpec.turn
     && (processPresentation.turnStarted || processPresentation.turnClosed)
@@ -126,6 +127,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     ? null
     : {
       ...groupPart === undefined ? {} : { groupPart },
+      hideReasoning,
       cwd,
       openFile,
       inspectCall,
@@ -134,10 +136,11 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       fileMentions,
       turnProcess,
     }, [
-    node, groupPart, cwd, openFile, inspectCall, forkAt,
+    node, groupPart, hideReasoning, cwd, openFile, inspectCall, forkAt,
     loadImage, fileMentions, turnProcess,
   ])
   if (routedNode === undefined || owner === null) return null
+  if (hideReasoning && (groupPart === 'reasoning' || routedNode.kind === 'turn-process' || routedNode.kind === 'tool-call')) return null
   // Runtime dispatch owns the correlation: every Node's discriminant is the
   // keyed-slot entry passed alongside that same Node. TypeScript does not
   // distribute an object containing a union into a union of objects itself.

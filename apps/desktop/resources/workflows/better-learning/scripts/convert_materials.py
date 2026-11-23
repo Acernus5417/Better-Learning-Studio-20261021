@@ -780,7 +780,7 @@ def package(course, dry_run=False):
         build_map(course, moves)
         from quality_gates import relocate
         changed = changed_paths(course, previous_receipt, moves)
-        relocate(course, moves, changed_paths=changed)
+        relocate(course, moves)
         from lesson_tasks import record_link_relocation
         record_link_relocation(course, {k.removesuffix('.md'): v.removesuffix('.md') for k, v in moves.items()}, changed_paths=changed)
         link_errors = validate_obsidian_links(course, phase='packaged')

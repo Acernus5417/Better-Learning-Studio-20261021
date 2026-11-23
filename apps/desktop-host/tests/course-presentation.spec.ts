@@ -161,8 +161,10 @@ describe('logged semantic presentation processing', () => {
       expect(commits).toBe(2)
       expect(disposals).toBe(2)
       expect(await readFile(join(course, '讲义.md'), 'utf8')).toBe(source)
-      await writeFile(join(course, '讲义.md'), source + '\n正文被编辑。')
-      expect(await verifyCoursePresentations(course, ['讲义.md'])).toBeNull()
+      const edited = source + '\n正文被编辑。'
+      await writeFile(join(course, '讲义.md'), edited)
+      expect(await loadCoursePresentation(course, '讲义.md', edited)).toBeUndefined()
+      expect(await verifyCoursePresentations(course, ['讲义.md'])).toMatchObject({ enabled: true, basic: 0 })
     } finally {
       await rm(course, { recursive: true, force: true })
     }

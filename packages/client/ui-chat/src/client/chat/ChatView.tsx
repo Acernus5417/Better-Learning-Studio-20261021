@@ -66,6 +66,7 @@ const MOTION_TAIL_MS = 800
  * ordered business Node crosses the keyed renderer seat.
  */
 export function ChatView({
+  hideReasoning,
   useSession,
   useChat,
   useConversation,
@@ -296,6 +297,7 @@ export function ChatView({
                 'conversation.chat.flow',
                 {
                   entries,
+                  hideReasoning,
                   pendingInputs,
                   lastInputTurn,
                   deferCollapse,

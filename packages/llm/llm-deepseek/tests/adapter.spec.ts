@@ -12,7 +12,7 @@ import AgentRegistry, { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -28,7 +28,7 @@ import { object } from '../src/replay.ts'
 import { DeepSeekFileStore } from '../src/file-store.ts'
 import * as Messages from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import * as AccountProvider from '@deepseek-ai/dsh-llm-deepseek-account'
-import { adapter, assemble, chunks, MODEL, options, prepareExtensions, server, sse, textEvents, user, sourceModuleLoader } from './helpers.ts'
+import { adapter, assemble, chunks, end, MODEL, options, prepareExtensions, server, sse, start, textEvents, user, sourceModuleLoader } from './helpers.ts'
 
 const cleanup: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -329,6 +329,43 @@ describe('Cordis provider composition', () => {
     await profileComposition(ctx, home, join(home, 'cordis.yml'))
     return { ctx, http }
   }
+
+  it('executes valid siblings and sends back only the malformed visual call as a tool error', async () => {
+    const valid = (id: string) => JSON.stringify({ id, svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" })
+    const invalid = '{"id":"broken","svg":"<svg xmlns="http://www.w3.org/2000/svg"/>"}'
+    const calls = [valid('first'), invalid, valid('third')].flatMap((partial_json, index) => [
+      { type: 'content_block_start', index, content_block: { type: 'tool_use', id: `visual-${index}`, name: 'study_show', input: {} } },
+      { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json } },
+      { type: 'content_block_stop', index },
+    ])
+    const { ctx, http } = await boot((response, count) => response.end(sse(count === 1
+      ? [start, ...calls, ...end('tool_use')] : textEvents)))
+    const executed: string[] = []
+    ctx.tools.register(defineContentToolFixture({
+      name: 'study_show', description: 'Display a visual',
+      parameters: { id: { type: 'string', required: true }, svg: { type: 'string', required: true } },
+      isConcurrencySafe: () => true,
+      async execute({ id }) { executed.push(id); return [{ type: 'text', text: id }] },
+    }))
+    const agent = await ctx.agentLoop.create(SessionId('visual-json'), { provider: 'deepseek-official', model: MODEL })
+    await send(agent, 'Publish three visual explanations.')
+    expect(executed).toEqual(['first', 'third'])
+    const settled = agent.session.snapshotEvents().filter(event => event.type === 'tool/result')
+    expect(settled.map(event => [event.data.message.source.callId, event.data.message.isError])).toEqual([
+      ['visual-0', false], ['visual-1', true], ['visual-2', false],
+    ])
+    expect(settled[1]?.data.error?.code).toBe('INVALID_ARGS')
+    expect(agent.session.snapshotEvents().filter(event => event.type === 'tool/call')[1]?.data.arguments).toBe(invalid)
+    expect(http.requests).toHaveLength(2)
+    expect(http.requests[1]?.body.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content: expect.arrayContaining([
+        expect.objectContaining({ type: 'tool_use', id: 'visual-1', input: {} }),
+      ]) }),
+      expect.objectContaining({ content: expect.arrayContaining([
+        expect.objectContaining({ type: 'tool_result', tool_use_id: 'visual-1', is_error: true }),
+      ]) }),
+    ]))
+  })
 
   it.each(['deepseek-account', 'deepseek-official'].flatMap(provider => [
     { provider, body: JSON.stringify({ error: { type: 'authentication_error', message: 'API key is invalid' } }) },

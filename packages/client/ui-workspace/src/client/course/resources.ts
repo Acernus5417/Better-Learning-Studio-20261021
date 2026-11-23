@@ -17,6 +17,7 @@ export interface CourseLinkRow {
 }
 /** Resource-owned course catalog or document projection. */
 export interface CourseData {
+  readonly assessment?: import('@deepseek-ai/dsh-util-course-document').AssessmentView
   readonly courses?: readonly CourseRecord[]
   readonly course?: CourseRecord
   readonly files?: readonly CourseFile[]

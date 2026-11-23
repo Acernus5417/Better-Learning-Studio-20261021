@@ -369,6 +369,11 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
   }
 }
 
+function FencedBlock({ language, value, fallback }: { language: string; value: string; fallback: ReactNode }) {
+  const renderFence = useMarkdownDelegate().renderFence
+  return renderFence === undefined ? fallback : renderFence(language, value, fallback)
+}
+
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
   const language = node.lang ?? undefined
   if (node.value === '') {
@@ -387,7 +392,7 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
     // its text extraction saw the code block's trailing newline.
     return <Fragment key={key}>{renderTexToReact(`${node.value}\n`, true)}</Fragment>
   }
-  return (
+  const fallback = (
     <CodeBlock
       key={key}
       // The replaced hast pipeline appended one synthetic newline that
@@ -406,6 +411,7 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
       toolbarLabels={context.labels.code.toolbarLabels}
     />
   )
+  return lang === undefined ? fallback : <FencedBlock key={key} language={lang} value={node.value} fallback={fallback} />
 }
 
 /** A list is loose when it or any of its items is spread; every item then keeps its paragraphs. */

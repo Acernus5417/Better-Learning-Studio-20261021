@@ -51,25 +51,23 @@ function send(agent: Agent, text: string) {
 }
 
 describe('tool JSON parse', () => {
-  it('passes through non-JSON arguments string without crashing', async () => {
+  it.each(['not json', '[]', 'null', '"text"'])('records invalid JSON arguments without executing the tool (%s)', async (args) => {
     const adapter = new MockAdapter([
       // model emits tool-call with malformed arguments (not valid JSON)
       [
         { type: 'block-start' as const, index: 0, blockType: 'tool-call' as const },
-        { type: 'block-end' as const, index: 0, block: { type: 'tool-call' as const, id: ToolCallId('c1'), name: 'echo', arguments: 'not json' } },
+        { type: 'block-end' as const, index: 0, block: { type: 'tool-call' as const, id: ToolCallId('c1'), name: 'echo', arguments: args } },
         { type: 'finish' as const, reason: { kind: 'tool-calls' as const } },
       ] satisfies StreamChunk[],
       textResponse('done'),
     ])
     const ctx = await harness(adapter)
-    ctx.tools.register(defineContentToolFixture({
-      name: 'echo',
-      description: 'echo tool',
-      parameters: { input: { type: 'string' } },
-      async execute(args: unknown) {
-        return [{ type: 'text', text: typeof args === 'string' ? `raw: ${args}` : JSON.stringify(args) }]
-      },
-    }))
+    let executed = false
+    const tool = defineContentToolFixture({
+      name: 'echo', description: 'echo tool', parameters: { input: { type: 'string' } },
+      async execute() { return [{ type: 'text', text: 'echo' }] },
+    })
+    ctx.tools.register({ ...tool, async execute() { executed = true; return 'unexpected execution' } })
     const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
 
     send(agent, 'use tool')
@@ -79,10 +77,13 @@ describe('tool JSON parse', () => {
     const callEvent = agent.session.snapshotEvents().find(e => e.type === 'tool/call')
     expect(callEvent).toBeDefined()
     if (callEvent!.type === 'tool/call') {
-      expect(callEvent!.data.arguments).toBe('not json')
+      expect(callEvent!.data.arguments).toBe(args)
     }
-    // the loop did not crash — a result was produced
-    expect(agent.session.snapshotEvents().some(e => e.type === 'tool/result')).toBe(true)
+    expect(executed).toBe(false)
+    expect(agent.session.snapshotEvents().find(e => e.type === 'tool/result')).toMatchObject({
+      data: { error: { code: 'INVALID_ARGS' }, message: { isError: true } },
+    })
+    expect(agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
   })
 
   it('uses empty object when tool-call arguments are empty string', async () => {

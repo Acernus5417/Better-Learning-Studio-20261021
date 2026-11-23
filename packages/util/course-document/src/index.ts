@@ -61,6 +61,7 @@ export interface CourseRecord {
   readonly workspaceId: WorkspaceId
   readonly generationSessionId?: SessionId
   readonly learningSessionId?: SessionId
+  readonly assessmentSessionId?: SessionId
   /** Imported folders retain their original visible document layout. */
   readonly imported?: true
 }
@@ -457,6 +458,7 @@ export function serializeCourseQuote(quote: CourseQuote): string {
 
 export { isCourseStudyAction, studyActionSkill, type ActiveCourseStudyAction, type CourseStudyAction } from './study-actions.ts'
 export * from './study-display.ts'
+export * from './study-keypoints.ts'
 
 export { organizeCourseNotes } from './study-notes.ts'
 export type { CourseStudyReply } from './study-notes.ts'
@@ -476,5 +478,8 @@ export type {
 } from './presentation.ts'
 
 export type { CourseGraphData, CourseGraphNote, CourseGraphLayout } from './graph.ts'
+export * from './core-card-layout.ts'
+export * from './assessment-protocol.ts'
+export * from './assessment-curriculum.ts'
 export { courseReadingTree } from './reading.ts'
 export type { ReadingNode } from './reading.ts'

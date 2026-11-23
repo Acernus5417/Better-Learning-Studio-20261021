@@ -46,11 +46,29 @@ class PackageReceiptTests(unittest.TestCase):
         (self.course / 'other.md').unlink()
         self.assertFalse(packaged_report(self.course)['passed'])
 
+    def test_edits_keep_existing_delivery_receipt(self):
+        cards = self.course / '核心知识点.md'
+        cards.write_text('# 卡片\n\n置信度：低', encoding='utf-8')
+        receipt = record_snapshot(self.course, 'packaged', links_checked=True)
+        replacement = cards.with_suffix('.tmp')
+        replacement.write_text('# 卡片\n\n置信度：高', encoding='utf-8')
+        replacement.replace(cards)
+        (self.course / 'other.md').write_text('# Revised existing lesson', encoding='utf-8')
+        self.assertTrue(packaged_report(self.course)['passed'])
+        self.assertEqual(receipt, read_json(self.course / '_工作区/链接校验报告.json'))
+
     def test_notes_do_not_invalidate_delivery(self):
         record_snapshot(self.course, 'packaged', links_checked=True)
         notes = self.course / '笔记'
         notes.mkdir()
         (notes / 'intro-笔记.md').write_text('My notes', encoding='utf-8')
+        self.assertTrue(packaged_report(self.course)['passed'])
+
+    def test_assessment_questions_do_not_change_the_delivery_inventory(self):
+        record_snapshot(self.course, 'packaged', links_checked=True)
+        question = self.course / '测验反馈/本章/知识块/题目.md'
+        question.parent.mkdir(parents=True)
+        question.write_text('# 题目', encoding='utf-8')
         self.assertTrue(packaged_report(self.course)['passed'])
 
     def test_requires_post_relocation_link_audit(self):
@@ -94,7 +112,7 @@ class PackageReceiptTests(unittest.TestCase):
                       (self.course / '课程文档/学习需求.md').read_text(encoding='utf-8'))
         self.assertTrue(packaged_report(self.course)['passed'])
 
-    def test_relocation_checks_only_the_changed_artifact(self):
+    def test_relocation_updates_receipt_paths_without_rehashing_edited_content(self):
         import quality_gates
         text = '# A\n\n[[intro#^K-01|Concept]]'
         (self.course / 'moved.md').write_text(text, encoding='utf-8')
@@ -102,10 +120,14 @@ class PackageReceiptTests(unittest.TestCase):
             'old.md': {'content_hash': quality_gates.content_hash(text)},
             'other.md': {'content_hash': quality_gates.content_hash('# Other')},
         }})
+        atomic = self.course / 'moved.md'
+        atomic.write_text('# Revised by the learner', encoding='utf-8')
         with patch.object(quality_gates, 'enabled', return_value=True), \
-             patch.object(quality_gates, 'content_hash', wraps=quality_gates.content_hash) as hash_content:
-            quality_gates.relocate(self.course, {'old.md': 'moved.md'}, changed_paths={'moved.md'})
-        self.assertEqual(hash_content.call_count, 1)
+             patch.object(quality_gates, 'content_hash', side_effect=AssertionError('unexpected live hash')):
+            quality_gates.relocate(self.course, {'old.md': 'moved.md'})
+        receipts = read_json(self.course / '_工作区/质量回执.json')['artifacts']
+        self.assertEqual(quality_gates.content_hash(text), receipts['moved.md']['content_hash'])
+        self.assertNotIn('old.md', receipts)
 
 
 if __name__ == '__main__':

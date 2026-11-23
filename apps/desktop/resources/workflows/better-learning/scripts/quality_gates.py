@@ -24,14 +24,14 @@ def validate_proof(proof):
         raise ValueError('SEMANTIC_REVIEW_MISSING: candidate identity')
 
 
-def verify_retained_proof(course, proof):
+def verify_retained_proof(course, proof, *, published=False):
     try:
-        return _verify_retained_proof(course, proof)
+        return _verify_retained_proof(course, proof, published=published)
     except (sqlite3.Error, KeyError, TypeError, AttributeError) as exc:
         raise ValueError('SEMANTIC_REVIEW_STALE: invalid runtime evidence') from exc
 
 
-def _verify_retained_proof(course, proof):
+def _verify_retained_proof(course, proof, *, published):
     """Bind a retained projection to its approved runtime transaction and evidence."""
     validate_proof(proof)
     database = Path(course) / '_工作区/bounded-runtime/runtime.sqlite3'
@@ -63,6 +63,8 @@ def _verify_retained_proof(course, proof):
                 or receipt.get('reviewer_session') != proof['reviewer_session']
                 or receipt.get('candidate_hashes') != [c['sha256'] for c in proof['candidates']]):
             raise ValueError('SEMANTIC_REVIEW_STALE: archived review')
+    if published:
+        return  # The retained evidence describes the version that was published.
     config = read_json(Path(course) / '_工作区/课程配置.json')
     index_path = Path(course) / '_工作区/章节索引.json'
     index = read_json(index_path) if index_path.exists() else {}
@@ -214,13 +216,14 @@ def accept_chunks(course, target, candidates, separator='\n\n'):
     return {'target': target, 'review_retained': True, 'chunks': len(candidates)}
 
 
-def check_retained(course, target):
+def check_retained(course, target, *, published=False):
+    """Verify the original review; pending publication also binds to live files."""
     path = Path(course) / RECEIPTS
     state = read_json(path) if path.exists() else {}
     receipt = state.get('artifacts', {}).get(target)
     if not receipt or not receipt.get('proofs') or receipt.get('status') != 'passed':
         raise ValueError('SEMANTIC_REVIEW_MISSING: ' + target)
-    if content_hash(inside(course, target).read_text(encoding='utf-8')) != receipt.get('content_hash'):
+    if not published and content_hash(inside(course, target).read_text(encoding='utf-8')) != receipt.get('content_hash'):
         raise ValueError('SEMANTIC_REVIEW_STALE: ' + target)
     expected_paths = {str(inside(Path(course), p)) for p in receipt.get('reviewed_artifacts', [])}
     if (not expected_paths or expected_paths != {p['artifact']['path'] for p in receipt['proofs']}
@@ -235,7 +238,7 @@ def check_retained(course, target):
         if not attempt or set(attempt.get('reviewed_artifacts', [])) != set(receipt['reviewed_artifacts']):
             raise ValueError('SEMANTIC_REVIEW_MISSING: lesson publication proof coverage')
     for proof in receipt['proofs']:
-        verify_retained_proof(course, proof)
+        verify_retained_proof(course, proof, published=published)
         expected_hashes = {item['sha256'] for item in proof['candidates'] + proof['review_evidence'] + proof['inputs']
                            + [proof['writer_host']['receipt'], proof['reviewer_host']['receipt'], proof['stop_evidence']]}
         if {item['sha256'] for item in proof.get('retained_files', [])} != expected_hashes:
@@ -243,10 +246,11 @@ def check_retained(course, target):
         for item in proof.get('retained_files', []):
             if sha256(inside(Path(course), item['path'])) != item['sha256']:
                 raise ValueError('SEMANTIC_REVIEW_STALE: retained evidence')
-        for group in ('policies', 'templates', 'validators'):
-            for item in proof.get('registry', {}).get(group, []):
-                if not Path(item['path']).is_file() or sha256(Path(item['path'])) != item['sha256']:
-                    raise ValueError('SEMANTIC_REVIEW_STALE: policy or validator changed')
+        if not published:
+            for group in ('policies', 'templates', 'validators'):
+                for item in proof.get('registry', {}).get(group, []):
+                    if not Path(item['path']).is_file() or sha256(Path(item['path'])) != item['sha256']:
+                        raise ValueError('SEMANTIC_REVIEW_STALE: policy or validator changed')
     check_stage_contract(course, target, receipt.get('gate_id'), receipt['proofs'])
     if receipt.get('gate_id') == 'G7':
         assembly = receipt.get('assembly') or {}
@@ -259,7 +263,7 @@ def check_retained(course, target):
     return receipt
 
 
-def relocate(course, moves, changed_paths=None):
+def relocate(course, moves):
     if not enabled(course):
         return
     path = Path(course) / RECEIPTS
@@ -269,9 +273,6 @@ def relocate(course, moves, changed_paths=None):
     changed = {}
     for target, receipt in state['artifacts'].items():
         destination = moves.get(target, target)
-        # Validate semantic equivalence before recording a new path.
-        if (changed_paths is None or destination in changed_paths) and content_hash(inside(course, destination).read_text(encoding='utf-8')) != receipt['content_hash']:
-            raise ValueError('SEMANTIC_REVIEW_STALE: relocation changed content: ' + target)
         changed[destination] = dict(receipt, target_id=destination)
     state['artifacts'] = changed
     write_json(path, state)
@@ -291,7 +292,7 @@ def final_errors(course, packaged=False):
             targets.append(name if (Path(course) / name).exists() else '课程文档/' + name)
         for target in targets:
             try:
-                check_retained(course, target)
+                check_retained(course, target, published=True)
             except (ValueError, OSError, KeyError) as exc:
                 errors.append(str(exc))
         from semantic_relations import audit

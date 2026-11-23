@@ -1,4 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ChatNodeViewProps } from '../contract/slots.ts'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
@@ -14,6 +16,11 @@ import { SystemPromptNodeView } from './SystemPromptRow.tsx'
 import { TurnProcessNodeView } from './TurnProcessNodeView.tsx'
 import { TurnTailNodeView } from './TurnTailNodeView.tsx'
 import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
+
+function InlineResultNode({ node, renderSlot }: ChatNodeViewProps<'inline-result'> & PropsRenderSlots<'conversation.chat.inline-result'>) {
+  const { presentation, turn, resultSeq } = node.data
+  return renderSlot('conversation.chat.inline-result', { turn, resultSeq }, { entryKey: presentation })
+}
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
@@ -53,6 +60,7 @@ export function registerChatNodeRenderers(
     locale: NS,
     children: {
       'conversation.chat.reasoning.body': { kind: 'single', scope: 'session' },
+      'conversation.chat.assistant.fence': { kind: 'keyed', scope: 'session' },
       'conversation.chat.message.images': { kind: 'single', scope: 'session' },
     },
     inject: () => ({ hooks: { presentation } }),
@@ -85,6 +93,10 @@ export function registerChatNodeRenderers(
       'conversation.chat.assistant-actions': { kind: 'list', scope: 'session' },
     },
   }, TurnTailNodeView))
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node', key: 'inline-result', locale: NS,
+    children: { 'conversation.chat.inline-result': { kind: 'keyed', scope: 'session' } },
+  }, InlineResultNode))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'unknown', locale: NS }, UnknownNodeView))
 }

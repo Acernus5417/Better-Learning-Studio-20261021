@@ -1,5 +1,5 @@
 /** Course names are the left navigation; reading retains a bound tutor panel. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Modal,
   Menu,
@@ -8,6 +8,7 @@ import {
   IconBranchOutlineRegular,
   IconEllipsisOutlineRegular,
   IconBookOpenOutlineRegular,
+  IconCheckCircleOutlineRegular,
   IconSearchOutlineRegular,
   IconChevronsUpDownOutlineRegular,
   IconFolderCloseRegular,
@@ -17,6 +18,7 @@ import {
   IconSparkleRegular,
   IconPanelLeftOutlineRegular,
   IconFlatListOutlineRegular,
+  IconWorkspaceTreeOutlineRegular,
   IconLinkOutlineRegular,
   IconChevronUpOutlineRegular,
   IconChevronDownOutlineRegular,
@@ -35,6 +37,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {
+  CoreCardLayout,
   CourseFileContent,
   CourseQuote,
   CourseRecord,
@@ -47,6 +50,12 @@ import { CourseGraph } from './Graph.tsx'
 import { CourseGraphSettingsPanel } from './GraphSettings.tsx'
 import { defaultCourseGraphSettings, type CourseGraphSettings } from './graph-settings.ts'
 import { CourseOutline } from './Outline.tsx'
+import { OutlineMindMap } from './OutlineMindMap.tsx'
+import { CoreCardsCanvas } from './CoreCardsCanvas.tsx'
+import { AssessmentSidebar } from './Assessment.tsx'
+import type { AssessmentTarget } from './assessment-model.ts'
+import { editCoreCardLink, isCoreCardsFile, parseCoreCards } from './core-cards.ts'
+import type { CardEdge } from './core-card-layout.ts'
 import { CourseFileTree, visibleCourseEntry } from './FileTree.tsx'
 import { courseAddress } from './resources.ts'
 import { SelectionActions, type CourseSelection } from './SelectionActions.tsx'
@@ -61,6 +70,8 @@ export interface CourseInjected {
   readonly droppedImportPath: (file: File) => string
   readonly home: () => Promise<void>
   readonly read: () => void
+  readonly assess: () => void
+  readonly selectAssessment: (target: AssessmentTarget) => void
   readonly create: () => void
   readonly openCourse: (id: string) => void
   readonly openFile: (path: string, anchor?: string) => void
@@ -81,7 +92,7 @@ export type CourseWorkbenchProps = PropsRuntime<'main'> & Shared
 
 export function CourseSidebar(props: CourseSidebarProps) {
   const { useResource, useStore, t, openCourse, wide, expandSidebar, actions } = props
-  const reading = props.usePanelInfo(info => info.activePanelId === 'courses')
+  const panel = props.usePanelInfo(info => info.activePanelId)
   const state = useStore(s => s)
   const resource = useResource<'coursework'>(courseAddress('list'))
   if (!wide)
@@ -90,7 +101,8 @@ export function CourseSidebar(props: CourseSidebarProps) {
         <IconFolderCloseRegular />
       </button>
     )
-  if (reading) return <CourseFileNavigation key={state.selectedId} {...props} />
+  if (panel === 'courses') return <CourseFileNavigation key={state.selectedId} {...props} />
+  if (panel === 'course-assessment') return <AssessmentSidebar key={state.selectedId} {...props} />
   const courses = resource.value?.courses ?? []
   return (
     <nav className={css.catalog} aria-label={t('courses')}>
@@ -139,19 +151,22 @@ export function CourseSidebar(props: CourseSidebarProps) {
 function FixedCourseChat(props: ConversationViewsProps) {
   return (
     <div className={css.studyMessages} data-conversation-region="view">
-      {props.renderSlot('conversation.session', { view: 'chat' })}
+      {props.renderSlot('conversation.session', { view: 'chat', hideReasoning: props.hideReasoning })}
     </div>
   )
 }
 export function CourseConversation({
   useSession,
   renderFactorySlot,
-}: PropsRuntime<'course.study.conversation'> & PropsRenderFactories) {
+  useHideReasoning,
+}: PropsRuntime<'course.study.conversation' | 'course.assessment.conversation'> & PropsRenderFactories
+  & InjectFace<{ hooks: { hideReasoning: HostObservable<boolean> } }>) {
+  const hideReasoning = useHideReasoning(value => value)
   const session = useSession(s => s)
   const phase = session.openState === 'loading' ? 'settling' : 'active'
   return renderFactorySlot(
     'conversation.content',
-    { variant: 'embedded', phase, hero: false },
+    { variant: 'embedded', phase, hero: false, hideReasoning },
     { slots: { views: FixedCourseChat } },
   )
 }
@@ -253,7 +268,28 @@ export function CourseWorkbench(props: CourseWorkbenchProps) {
   )
   const file = fileResource.value?.file
   const files = overview.value?.files ?? []
+  const cardStorage = useMemo(() => ({
+    read: () => props.request<CoreCardLayout | null>({ action: 'read-card-layout', id: state.selectedId, path: state.path }),
+    save: async (layout: CoreCardLayout) => {
+      await props.request({ action: 'save-card-layout', id: state.selectedId, path: state.path, layout })
+    },
+    link: async (edge: CardEdge, linked: boolean) => {
+      const id = state.selectedId
+      const path = state.path
+      const current = await props.request<CourseFileContent>({ action: 'read', id, path })
+      const text = editCoreCardLink(current, edge, linked)
+      if (text === undefined) throw new Error('The linked card is no longer in the document')
+      if (text !== current.text) await props.request({ action: 'save', id, path, text, version: current.version })
+      props.refresh()
+    },
+  }), [props.refresh, props.request, state.path, state.selectedId])
   const activeText = /\.(?:md|markdown|txt)$/iu.test(state.path)
+  const deck = useMemo(() => file !== undefined && isCoreCardsFile(file.path)
+    ? parseCoreCards(file, (overview.value?.files ?? []).filter(item => !item.directory).map(item => item.path))
+    : undefined, [file, overview.value?.files])
+  useEffect(() => {
+    if (isCoreCardsFile(state.path)) setMode('read')
+  }, [state.path, state.navigationRevision])
   useEffect(() => {
     if (state.path !== '' || overview.value?.files === undefined) return
     const available = overview.value.files.filter(
@@ -409,6 +445,16 @@ export function CourseWorkbench(props: CourseWorkbenchProps) {
               <p role="status" className={css.notice}>
                 {fileResource.failure?.message ?? t('loading')}
               </p>
+            ) : mode === 'read' && deck !== undefined ? (
+              <CoreCardsCanvas
+                key={JSON.stringify([state.selectedId, file.path, ...deck.cards.map(card => card.id)])}
+                deck={deck}
+                storage={cardStorage}
+                focus={courseAnchorOffset(file.document, state.anchor)}
+                navigation={state.navigationRevision}
+                t={t}
+                open={props.openFile}
+              />
             ) : (
               <CourseDocumentView
                 key={`${state.selectedId}:${state.path}:${state.revision}`}
@@ -520,6 +566,7 @@ export function CourseWorkbench(props: CourseWorkbenchProps) {
 /** Persistent product mode entries; global plugin entries belong to the shell. */
 export function CourseNavigation(props: PropsRuntime<'sidebar.studio.navigation'> & Shared) {
   const active = props.usePanelInfo(info => info.activePanelId)
+  const hasCourse = props.useStore(state => state.selectedId !== '')
   const [error, setError] = useState('')
   return (
     <>
@@ -548,6 +595,12 @@ export function CourseNavigation(props: PropsRuntime<'sidebar.studio.navigation'
           onClick={props.read}
         >
           <IconBookOpenOutlineRegular size={20} />
+        </button>
+      </Tooltip>
+      <Tooltip label={props.t('assessmentMode')} side="right">
+        <button type="button" className={css.modeButton} aria-label={props.t('assessmentMode')}
+          aria-current={active === 'course-assessment' ? 'page' : undefined} disabled={!hasCourse} onClick={props.assess}>
+          <IconCheckCircleOutlineRegular size={20} />
         </button>
       </Tooltip>
       <Modal
@@ -952,7 +1005,7 @@ export function CourseRightPanel(
   const isReading = props.usePanelInfo(info => info.activePanelId === 'courses')
   const referenceActive = isReading && state.rightOpen && state.selectedId !== ''
   const fileResource = useResource<'coursework'>(
-    courseAddress('read', referenceActive && state.rightTab === 'outline' ? state.selectedId : '', state.path),
+    courseAddress('read', referenceActive && (state.rightTab === 'outline' || state.rightTab === 'mindMap') ? state.selectedId : '', state.path),
   )
   const linkResource = useResource<'coursework'>(
     courseAddress('links', referenceActive && state.rightTab === 'links' ? state.selectedId : '', state.path),
@@ -962,6 +1015,10 @@ export function CourseRightPanel(
   )
   const file = fileResource.value?.file,
     links = linkResource.value?.links ?? []
+  const isCardFile = isCoreCardsFile(state.path)
+  const cardHeadings = useMemo(() => file !== undefined && isCoreCardsFile(file.path)
+    ? parseCoreCards(file).cards.map(card => ({ text: card.title, start: card.start, end: card.end, depth: 2 }))
+    : [], [file])
   const shown = state.rightOpen && state.selectedId !== ''
   useLayoutEffect(() => {
     props.presentRight(shown, shown && props.canShow)
@@ -981,12 +1038,24 @@ export function CourseRightPanel(
       <div className={css.referenceBody} hidden={state.rightTab === 'tutor'}>
         {state.rightTab === 'outline' && (
           <CourseOutline
-            headings={file?.document.headings ?? []}
-            label={t('outline')}
+            headings={isCardFile ? cardHeadings : file?.document.headings ?? []}
+            label={t(isCardFile ? 'coreCardsDirectory' : 'outline')}
             open={(start) => {
               props.openFile(state.path, '@' + String(start))
             }}
           />
+        )}
+        {state.rightTab === 'mindMap' && state.rightOpen && isReading && (
+          file === undefined ? <p className={css.notice} role="status">{fileResource.failure?.message ?? t('loading')}</p> : (
+            <OutlineMindMap
+              key={state.selectedId + ':' + state.path}
+              title={(state.path.split('/').at(-1) ?? '').replace(/\.[^.]+$/u, '')}
+              headings={isCardFile ? cardHeadings : file.document.headings}
+              focus={courseAnchorOffset(file.document, state.anchor)}
+              open={start => props.openFile(state.path, '@' + String(start))}
+              t={t}
+            />
+          )
         )}
         {state.rightTab === 'graph' && state.rightOpen && isReading && (
           <CourseGraph
@@ -1068,10 +1137,16 @@ export function CourseReaderControls(props: PropsRuntime<'shell.overlay'> & Shar
           <IconRefreshOutlineRegular size={16} />
         </button>
       </Tooltip>
-      <Tooltip label={props.t('outline')} side="bottom">
+      <Tooltip label={props.t('mindMap')} side="bottom">
+        <button type="button" aria-label={props.t('mindMap')} aria-pressed={state.rightOpen && state.rightTab === 'mindMap'}
+          onClick={() => props.actions.patch({ rightOpen: true, rightTab: 'mindMap', graphSettingsOpen: false, graphPlaying: false })}>
+          <IconWorkspaceTreeOutlineRegular size={16} />
+        </button>
+      </Tooltip>
+      <Tooltip label={props.t(isCoreCardsFile(state.path) ? 'coreCardsDirectory' : 'outline')} side="bottom">
         <button
           type="button"
-          aria-label={props.t('outline')}
+          aria-label={props.t(isCoreCardsFile(state.path) ? 'coreCardsDirectory' : 'outline')}
           aria-pressed={state.rightOpen && state.rightTab === 'outline'}
           onClick={() => {
             props.actions.patch({ rightOpen: true, rightTab: 'outline', graphSettingsOpen: false, graphPlaying: false })

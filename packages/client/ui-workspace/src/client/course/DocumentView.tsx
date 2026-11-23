@@ -32,6 +32,7 @@ import { courseAddress } from './resources.ts'
 import css from './workbench.module.css'
 import { courseReadingTree, type ReadingNode } from './reading-tree.ts'
 import { CourseMath, CourseMathQueue } from './Math.tsx'
+import { CourseFigure, CourseImage } from './CourseFigure.tsx'
 import { CourseChunk, courseReadingChunks } from './Chunks.tsx'
 
 export interface SelectedCourseText {
@@ -101,8 +102,8 @@ function Embed(props: ReaderProps & { readonly node: CourseNode }) {
   if (trail.length >= 3 || trail.includes(path) || path === file.path)
     return <span className={css.notice}>{t('embedCycle')}</span>
   const url = `/api/better-learning/course-asset?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`
-  if (/\.(?:png|jpe?g|gif|webp|bmp)$/iu.test(path))
-    return <img className={css.image} src={url} alt={node.value ?? path} loading="lazy" />
+  if (/\.(?:png|jpe?g|gif|webp|bmp|svg)$/iu.test(path))
+    return <CourseImage src={url} alt={node.value ?? path} unavailable={t('displayUnavailable')} />
   if (/\.pdf$/iu.test(path)) return <iframe className={css.pdf} src={url} title={path} />
   const embedded = resource.value?.file
   if (embedded === undefined) return <span className={css.notice}>{resource.failure?.message ?? t('loading')}</span>
@@ -517,6 +518,9 @@ const CourseReaderContent = memo(function CourseReaderContent(props: ReaderProps
         case 'tableCell':
           return <td {...mapping}>{children()}</td>
         case 'code':
+          if (node.lang === 'course-figure') return <div {...mapping}>
+            <CourseFigure value={text} id={props.id} paths={paths} t={t} />
+          </div>
           return (
             <div {...mapping}>
               <CodeBlock code={text} lang={node.lang ?? undefined} copyLabel={t('copy')} copiedLabel={t('copied')} />
@@ -567,13 +571,10 @@ const CourseReaderContent = memo(function CourseReaderContent(props: ReaderProps
           const resolved = resolveCourseLink(file.path, target, paths, node.type === 'wiki')
           if (node.type === 'image' && resolved.path !== undefined)
             return (
-              <img
-                {...mapping}
-                className={css.image}
-                alt={text}
-                src={`/api/better-learning/course-asset?id=${encodeURIComponent(props.id)}&path=${encodeURIComponent(resolved.path)}`}
-                loading="lazy"
-              />
+              <span {...mapping}>
+                <CourseImage alt={text} unavailable={t('displayUnavailable')}
+                  src={`/api/better-learning/course-asset?id=${encodeURIComponent(props.id)}&path=${encodeURIComponent(resolved.path)}`} />
+              </span>
             )
           return (
             <button
@@ -607,6 +608,7 @@ const CourseReaderContent = memo(function CourseReaderContent(props: ReaderProps
       ref={root}
       className={css.reader}
       data-course-document={file.path}
+      data-course-reader-viewport={props.trail?.length ? undefined : true}
       onMouseDown={(event) => {
         if (prepared < chunks.length && event.target instanceof Element && !event.target.closest('button,a,input'))
           complete()

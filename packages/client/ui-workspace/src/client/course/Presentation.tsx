@@ -5,25 +5,32 @@ import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './workbench.module.css'
 
-const KEY = 'better-learning.markdown-styling'
 /**
  * Create a display preference whose successful writes persist before publication.
+ * @param key - Persisted Studio setting key.
+ * @param fallback - Default value for existing profiles.
  * @returns The accepted local preference and its explicit writer.
  */
-export function createStudioMarkdownPreference() {
-  const load = (): boolean => localStorage.getItem(KEY) !== 'false'
-  const source = createSnapshotStore(load())
+export function createStudioDisplayPreference(key: string, fallback: boolean) {
+  const stored = localStorage.getItem(key)
+  const source = createSnapshotStore(stored === null ? fallback : stored === 'true')
   return {
     source,
     set: (value: boolean): void => {
-      localStorage.setItem(KEY, String(value))
+      localStorage.setItem(key, String(value))
       source.set(value)
     },
   }
 }
+/** Read Studio's existing Markdown preference with its original default. */
+export function createStudioMarkdownPreference() {
+  return createStudioDisplayPreference('better-learning.markdown-styling', true)
+}
+
 /** Settings receive only the shared accepted fact and the write action. */
-export interface MarkdownPreferenceInjected {
-  readonly hooks: { readonly markdownBeauty: HostObservable<boolean> }
+export interface StudioDisplayPreferenceInjected {
+  readonly label: 'markdownBeauty' | 'hideTutorReasoning'
+  readonly hooks: { readonly enabled: HostObservable<boolean> }
   readonly setEnabled: (value: boolean) => void
 }
 /**
@@ -31,22 +38,20 @@ export interface MarkdownPreferenceInjected {
  * @param props - Accepted styling preference, writer and localized label.
  * @returns A persisted on/off switch with a recoverable save error.
  */
-export function MarkdownPreference({
-  useMarkdownBeauty,
-  setEnabled,
-  t,
-}: InjectFace<MarkdownPreferenceInjected> & PropsLocale<'course'>) {
-  const enabled = useMarkdownBeauty(value => value)
+export function StudioDisplayPreference({
+  useEnabled, label, setEnabled, t,
+}: InjectFace<StudioDisplayPreferenceInjected> & PropsLocale<'course'>) {
+  const enabled = useEnabled(value => value)
   const [failed, setFailed] = useState(false)
   return (
     <div className={css.markdownSetting}>
       <div>
-        <span>{t('markdownBeauty')}</span>
-        {failed && <p role="alert">{t('markdownBeautyError')}</p>}
+        <span>{t(label)}</span>
+        {failed && <p role="alert">{t('displayPreferenceError')}</p>}
       </div>
       <Switch
         checked={enabled}
-        label={t('markdownBeauty')}
+        label={t(label)}
         onChange={(value) => {
           setFailed(false)
           try {

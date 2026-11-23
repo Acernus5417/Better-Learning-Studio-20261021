@@ -13,7 +13,7 @@ Better Learning Studio 为每门课自动创建独立 Workspace，目录统一�
 
 已保存 Markdown 的选区会显示讲解、举例、要点、自测、追问。宿主加载对应技能，将技能内容和选区引用提交给本课学习会话。原文快照存入 `.studio/learning`，历史引用可查看快照并跳回匹配版本。
 
-手动修改标为待复核，不重写生成验收凭证。现有生成资源、视觉转写、人工确认与看门狗继续使用。旧的外部课程不静默搬动。本基本版不含社区插件宿主、Canvas、Bases、Sync、Publish、PDF 文本层/OCR 精确引用或完整行内 Live Preview 兼容。
+已交付的课程文件可手动编辑，包括核心知识卡片的置信度；生成验收回执记录交付时的结果。现有生成资源、视觉转写、人工确认与看门狗继续使用。旧的外部课程不静默搬动。本基本版不含社区插件宿主、Canvas、Bases、Sync、Publish、PDF 文本层/OCR 精确引用或完整行内 Live Preview 兼容。
 
 运行不依赖外部 Obsidian。AI 生成与答疑仍需配置模型服务。本轮更新只在本地，不发布到 GitHub 或应用更新渠道。
 
@@ -23,7 +23,9 @@ Better Learning Studio 为每门课自动创建独立 Workspace，目录统一�
 
 Studio 的选区浮条使用内置学习技能，开发时在 [`apps/desktop/resources/skills`](../apps/desktop/resources/skills) 维护，打包后随应用放入 `resources/skills`。在 `study-explain`、`study-example`、`study-summarize`、`study-quiz` 和 `study-discuss` 子目录分别放入带 `name` 和 `description` 的 `SKILL.md`，技能名称与子目录一致。当前版本缺少技能时，浮条提示对应路径。
 
-学习助手可以用 `study_skill` 列出或加载内置技能，用 `course_read` 读取本课 Markdown，并用 `study_show` 发布画面。每个 `frames` 条目接受课程相对图片路径 `path` 或自包含 SVG 字符串 `svg`，以及可选画面标签 `label`。单帧直接显示，多帧默认使用 `steps`，通过左右箭头切换离散步骤。`playback` 另提供播放和暂停，`intervalMs` 指定播放间隔。`choices` 用于切换具名情形，`slider` 用于浏览连续参数的采样值。切换控件会显示对应画面，历史对话可重放发布时保存的媒体。
+学习助手可以用 `study_skill` 列出或加载内置技能，用 `course_read` 读取本课 Markdown，并用 `study_show` 发布画面。每个 `frames` 条目接受课程相对图片路径 `path` 或自包含 SVG 字符串 `svg`，以及可选画面标签 `label`。单帧直接显示，多帧默认使用 `steps`，通过左右箭头切换离散步骤。`playback` 另提供播放和暂停，`intervalMs` 指定播放间隔。`choices` 用于切换具名情形，`slider` 用于浏览连续参数的采样值。切换控件会显示对应画面，历史对话可重放发布时保存的媒体。为每张图设置 `id`，并把它放进正文相应位置的 `study-visual` 围栏。用 `html` 发布自包含交互页，Studio 在隔离的框架中运行。[演示工具包](../apps/desktop/resources/skills/study-explain/visual-toolkit/parameter-demo.html)提供可运行的参数示例。
+
+生成讲义时，[图解写作规范](../apps/desktop/resources/workflows/better-learning/references/lesson-visual-policy.md)支持新绘制的 SVG、交互网页和已分配来源单元中的原图。提交后媒体单独存入 `附件/可视化/`，正文在原位置保留 `course-figure` 引用。缺图时阅读器显示替代文字。
 
 学习助手回答下的笔记图标提供单选/多选，按对话顺序去除完全重复的答案，生成可编辑的 Markdown 整理预览；此步骤保留原答内容，不额外调用模型改写。确认后才写入笔记，每个学习文档首次保存为 `笔记/<文档名>-笔记.md`，后续追加并保留已有正文；新课程不预建笔记文件。同名学习文档的笔记使用源路径摘要区分。宿主投影只提供学习 Session 已结束轮次的最终正文，不导出思考、工具和自动提示词；写入再次核验课程、Session、原文及答案身份。操作 UUID 和内容摘要使同次网络重试不重复追加，冲突保留预览，已有笔记写前留快照。
 
@@ -33,7 +35,7 @@ Studio 输入框使用独立底栏，扩展思考只改变消息滚动范围；�
 
 阅读、生成回答、学习者消息和学习助手回答使用一致的中文无衬线字体栈与字号。大纲只滚动文档，将标题顶边对齐阅读窗口顶端，也支持末尾标题。品牌为图标与 Better Learning / Studio 两行组合。通用设置提供默认开启并持久保存的“Markdown 美化”，只改变样式，不改解析和源文件。标题、表格与引用排版参考 [github-markdown-css](https://github.com/sindresorhus/github-markdown-css)，继续使用现有 mdast/GFM、KaTeX 与代码渲染。
 
-交付使用 metadata-v1 回执：完整内容验收在清理前完成，打包核对文件和台账元数据，只更新实际改动产物的指纹，移动后检查一次链接并记录结果；后续 packaged 检查不读取 Markdown 正文、不计算全局文件哈希。该机制发现普通变更，不作为密码学完整性证明。已完成旧包可依据留存的通过报告升级，无需恢复中间文件；旧的在生成课程需重跑一次 final。详见[回执升级说明](upgrade-guide/v0.2.1-rc.2/studio-delivery-receipts/guide.zh.md)。
+交付使用 metadata-v1 回执：完整内容验收在清理前完成，打包核对文件和台账元数据，只更新实际改动产物的指纹，移动后检查一次链接并记录结果；后续 packaged 检查核对文件清单和工作流台账。已交付的 Markdown 可以继续编辑，无需重新验收。已完成旧包可依据留存的通过报告升级，无需恢复中间文件；旧的在生成课程需重跑一次 final。详见[回执升级说明](upgrade-guide/v0.2.1-rc.2/studio-delivery-receipts/guide.zh.md)。
 
 阅读美化支持 Obsidian 的 ==高亮== 及红、橙、黄、绿、蓝、紫六色 emoji 前缀；渲染时隐藏颜色标记，选段仍引用完整原文。Callout 类型和别名使用颜色、图标及柔和底色区分提示、警告、成功、错误与引用，表格表头、标题、引用及代码保持主题层次。样式参考 [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) 及 [Obsidian 官方语法](https://obsidian.md/help/syntax)，继续使用原解析树和安全 React 渲染，关闭美化可撤去颜色装饰。课程源文件保持；原生生成加入下述语义排版处理。
 
@@ -56,3 +58,7 @@ Studio 输入框使用独立底栏，扩展思考只改变消息滚动范围；�
 课程读取使用有界缓存和单个排队的Host解析Worker；条件`view`响应省略未变化的树，既有`read`操作保留原始解析契约。私有`.studio/index/course.sqlite`保存原文绑定的元信息与FTS行，更新变化文件并支持Host重启复用。监听通知按受影响路径失效缓存，元信息检查保留为回退；保存、重命名提交与选段引用仍重新校验源版本。解析、缓存与索引不调用模型，不改变生成凭证或课程Markdown。
 
 阅读投影与Host共享安全折叠框规范化；纯阅读不创建隐藏CodeMirror，也不重复解析未变原文，稳定正文跳过无关外壳状态更新。大文档按完整语义块分批挂载，普通文档保留原有结构；邻近公式与折叠答案按需准备，已挂载内容保持。导航先准备目标之前的块与公式高度，再执行一次平滑滚动；原生查找、全选和打印会完成所需内容，同源排版更新不替换草稿。这属于渐进渲染，没有用虚拟阅读回收已选文字。
+
+## 检测与反馈
+
+选中课程后，从左侧「课程阅读」下方打开「检测与反馈」。左栏按 `测验反馈/<章节名>/<知识块名>/<题目文件>` 显示课程目录，中间使用课程独立的 Agent 对话，右栏导图来自课程的 `知识内容.md`，可以平移、缩放和选择知识块。导图节点和题目文件共用选择接口。进入时创建 `测验反馈` 根目录，章节和知识块在没有题目文件时也会显示。

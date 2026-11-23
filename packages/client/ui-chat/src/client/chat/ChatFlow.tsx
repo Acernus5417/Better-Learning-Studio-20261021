@@ -6,17 +6,20 @@ import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { ChatGroupSeat } from './ChatGroupSeat.tsx'
 import { PendingSteeringBubble, PendingSubmissionBubble } from './MessageItem.tsx'
 import { chatRenderKey } from './render-entry.ts'
-import { RunningStatus } from './RunningStatus.tsx'
+import { RunningStatus, ThinkingDots } from './RunningStatus.tsx'
+import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 
 /** Render the flow without adding a DOM parent or changing keyed row positions. */
 export const ChatFlow = memo(function ChatFlow({
-  entries, pendingInputs, lastInputTurn, deferCollapse,
+  entries, pendingInputs, lastInputTurn, deferCollapse, hideReasoning,
   useSession, useChat, useChatNode, useChatNodeBottom, useChatNodeProcess, useChatGroup, usePresentation,
   useStore, actions, renderSlot, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
   cwd, openFile, inspectCall, forkAt, loadImage, fileMentions,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
   const running = useSession(snapshot => snapshot.running)
+  const hasLiveReply = useChat(snapshot => hideReasoning === true
+    && hasAssistantReplyContent(snapshot.legacy.partial?.blocks ?? []))
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)
   const runningStartTime = useChatNode(latestTurnAnchor ?? '', (node) => {
     const location = node?.location
@@ -26,7 +29,7 @@ export const ChatFlow = memo(function ChatFlow({
   })
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
-    useStore, actions, renderSlot, t, useGroupAction, deferCollapse,
+    useStore, actions, renderSlot, t, useGroupAction, deferCollapse, hideReasoning,
     cwd, openFile, inspectCall, forkAt, loadImage, fileMentions,
   }
   const rows = entries.map((entry) => {
@@ -35,7 +38,7 @@ export const ChatFlow = memo(function ChatFlow({
         return <ChatNodeSeat {...seatProps} key={chatRenderKey(entry)} nodeKey={entry.key}
           {...entry.groupPart === undefined ? {} : { groupPart: entry.groupPart }} />
       case 'group':
-        return <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
+        return hideReasoning ? null : <ChatGroupSeat {...seatProps} key={chatRenderKey(entry)} groupKey={entry.key}
           useChatGroup={useChatGroup} useGroupHeaderAction={useGroupHeaderAction} />
       default:
         return assertNever(entry)
@@ -57,5 +60,8 @@ export const ChatFlow = memo(function ChatFlow({
     const index = pendingInputs.findIndex(item => 'requestId' in item && item.placement === 'transcript')
     if (index !== -1) rows.splice(rows.length - 1, 0, ...pendingRows.splice(index, 1))
   }
-  return [...rows, ...pendingRows, ...running ? [<RunningStatus key="running" startTime={runningStartTime} t={t} />] : []]
+  const status = hideReasoning
+    ? hasLiveReply ? null : <ThinkingDots key="running" label={t('chat.thinking')} />
+    : <RunningStatus key="running" startTime={runningStartTime} t={t} />
+  return [...rows, ...pendingRows, running ? status : null]
 })

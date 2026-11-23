@@ -35,6 +35,30 @@ describe('Host course stage verifier', () => {
     expect(await verify(root, 'materials', null)).toBeNull()
   })
 
+  it.skipIf(!process.env.BLS_WORKFLOW_SMOKE_PYTHON)('accepts edited flashcard confidence in an already delivered course', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bls-editable-delivery-'))
+    roots.push(root)
+    const runtime = { python: process.env.BLS_WORKFLOW_SMOKE_PYTHON!,
+      scripts: join(process.cwd(), 'apps/desktop/resources/workflows/better-learning/scripts') }
+    const cards = join(root, '核心知识点.md')
+    await writeFile(cards, '# 核心知识点\n\n置信度：低')
+    await mkdir(join(root, '_工作区'))
+    await writeFile(join(root, '_工作区/结构检查.json'), JSON.stringify({ mode: 'final', passed: true, counts: {} }))
+    await execute(runtime.python, ['-X', 'utf8', '-c', [
+      'import sys', 'from pathlib import Path', 'sys.path.insert(0, sys.argv[2])',
+      'from package_receipt import record_snapshot',
+      'record_snapshot(Path(sys.argv[1]), "packaged", links_checked=True)',
+    ].join('\n'), root, runtime.scripts], { windowsHide: true, env: { SystemRoot: process.env.SystemRoot, PYTHONDONTWRITEBYTECODE: '1' } })
+    const verify = createCourseStageVerifier(runtime)
+    const accepted = await verify(root, 'delivery', null)
+    expect(accepted).not.toBeNull()
+    await writeFile(cards, '# 核心知识点\n\n置信度：高\n\n手动补记学习证据。')
+    expect(await verify(root, 'delivery', null)).toEqual(accepted)
+    expect(await readFile(cards, 'utf8')).toContain('置信度：高')
+    await rm(cards)
+    expect(await verify(root, 'delivery', null)).toBeNull()
+  }, 120_000)
+
   it.skipIf(!process.env.BLS_WORKFLOW_SMOKE_PYTHON)('runs the bundled inventory with UTF-8 paths', async () => {
     const root = await mkdtemp(join(tmpdir(), 'bls-stage-gate-'))
     roots.push(root)

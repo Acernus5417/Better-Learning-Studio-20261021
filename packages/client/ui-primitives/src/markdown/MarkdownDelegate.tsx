@@ -11,6 +11,8 @@ export type MarkdownExternalLinkHandler = (href: string) => void
 
 /** Navigation capabilities supplied by the nearest Markdown owner. */
 export interface MarkdownDelegate {
+  /** Optional renderer for named fenced blocks, scoped to the Markdown owner. */
+  readonly renderFence?: ((language: string, value: string, fallback: ReactNode) => ReactNode) | undefined
   /** Image previews for decoded local paths in this owner's workspace. */
   readonly fileImages?:
     | {
@@ -46,8 +48,12 @@ export function MarkdownDelegateProvider({
   openExternalLink,
   openFile,
   fileImages,
+  renderFence,
 }: MarkdownDelegateProviderProps): ReactNode {
-  const delegate = useMemo(() => ({ openExternalLink, openFile, fileImages }), [openExternalLink, openFile, fileImages])
+  const delegate = useMemo(
+    () => ({ openExternalLink, openFile, fileImages, renderFence }),
+    [openExternalLink, openFile, fileImages, renderFence],
+  )
   return <MarkdownDelegateContext.Provider value={delegate}>{children}</MarkdownDelegateContext.Provider>
 }
 

@@ -254,6 +254,15 @@ export class CourseWorkflow {
   reconcile(): Promise<{ state: CourseWorkflowState; invalidated: CourseStage | null }> {
     return this.locked(async () => {
       const state = await this.requireState()
+      if (state.stage === 'delivery' && state.status === 'needs_review') {
+        const delivery = await this.verify(this.courseRoot, 'delivery', state.model).catch((_error: unknown) => null)
+        if (delivery !== null && delivery.signature !== '') {
+          const completed = await this.write({ ...state, stage: 'complete', status: 'complete',
+            validated: { ...state.validated, delivery }, nextAction: nextAction('complete'),
+            updatedAt: this.now().toISOString() })
+          return { state: completed, invalidated: null }
+        }
+      }
       // Source files and completed transcripts must remain stable even after the
       // course has advanced. Check those durable inputs first, then the most recent
       // gate. Later writing stages may intentionally rewrite older Markdown links,

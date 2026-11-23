@@ -708,7 +708,7 @@
 /* The course uses the frame's one rightbar track and the shared transition rhythm. */
 .readerHeader,
 .readerControls {
-  --course-reader-tools-width: calc(6 * 28px + 5 * 4px);
+  --course-reader-tools-width: calc(7 * 28px + 6 * 4px);
 }
 .readerHeader {
   height: 56px;

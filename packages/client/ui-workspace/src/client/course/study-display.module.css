@@ -1,6 +1,20 @@
+.interactive { display: block; border: 0; width: 100%; height: 340px; border-radius: var(--dsw-radius-sm); }
+.fittedPage { position: relative; width: 100%; height: 340px; min-height: 1px; overflow: clip; }
+.fittedPage > .interactive { position: absolute; inset-block-start: 0; height: 100%; transform-origin: top left; }
 .displays { display: grid; gap: 8px; }
 .display { margin: 0; min-width: 0; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
 .display img { display: block; width: 100%; max-height: 360px; object-fit: contain; }
+.frameViewport { position: relative; width: 100%; aspect-ratio: 16 / 10; max-height: 360px; }
+.frameViewport img { position: absolute; inset: 0; height: 100%; }
+.frameViewport img[data-pending-frame] { visibility: hidden; }
+.frameError {
+  position: absolute;
+  inset-inline: 8px;
+  inset-block-end: 8px;
+  padding: 4px 8px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-sm);
+}
 .display figcaption, .display p { margin: 4px 0; overflow-wrap: anywhere; }
 .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .controls button { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); color: inherit; font: inherit; background: transparent; padding: 3px 7px; }

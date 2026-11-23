@@ -40,6 +40,7 @@ export interface AssistantMarkdownProps extends
   interrupted?: boolean | undefined
   /** Hide reasoning that belongs to the Turn-level process disclosure. */
   reasoningHidden?: boolean | undefined
+  hideReasoning?: boolean | undefined
   /** Process hiding bound by the node slot to its current viewport. */
   useGroupAction: UseGroupAction
   /** Live display policy for reasoning summaries. */
@@ -48,6 +49,7 @@ export interface AssistantMarkdownProps extends
   revealProcess?: (() => void) | undefined
   /** Resolved prose file mentions for this Assistant's closing turn. */
   mentions?: MarkdownFileMentions | undefined
+  renderFence?: ((language: string, value: string, fallback: ReactNode) => ReactNode) | undefined
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
@@ -55,7 +57,7 @@ export interface AssistantMarkdownProps extends
 /** Renders non-blank reasoning blocks as independent disclosures alongside the response. */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
   blocks, streaming, interrupted, loadImage, groupPart, useDisclosure,
-  reasoningHidden = false, usePresentation, revealProcess, mentions, renderSlot, useGroupAction, t,
+  reasoningHidden = false, hideReasoning, usePresentation, revealProcess, mentions, renderSlot, useGroupAction, renderFence, t,
 }: AssistantMarkdownProps) {
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
@@ -88,11 +90,12 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
             labels={labels}
             fileMentions={mentions}
             pathImages={pathImages}
+            renderFence={renderFence}
           />,
         )
         break
       case 'reasoning':
-        if (block.text.trim() === '') break
+        if (hideReasoning || block.text.trim() === '') break
         rendered.push(
           <ProcessReasoning
             key={i}

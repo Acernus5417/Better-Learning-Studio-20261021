@@ -14,13 +14,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createToolResultMessage, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
-import { TOOL_ABORTED_BEFORE_DISPATCH, TOOL_RUNTIME_SCHEDULER, type ToolExecutionInput, type ToolExecutionMode, type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { TOOL_ABORTED_BEFORE_DISPATCH, TOOL_RUNTIME_SCHEDULER, ToolArgsError, type ToolExecutionInput, type ToolExecutionMode, type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
-/** One tool call after argument parsing, ready to schedule. */
+/** One model tool call and its executable input when its JSON is well formed. */
 interface PlannedCall {
   block: ToolCallBlock
-  exec: ToolExecutionInput
+  exec: ToolExecutionInput | undefined
 }
 
 /** Settled dispatch awaiting model-order finalization. */
@@ -69,16 +69,12 @@ export async function executeToolCalls(
   const { session } = agent
 
   // Inputs are distinct because tools/execute wrappers may replace `exec.signal`.
-  const planned: PlannedCall[] = toolCalls.map(block => ({
-    block,
-    exec: {
-      callId: block.id,
-      name: block.name,
-      arguments: parseArguments(block.arguments),
-      agent,
-      signal,
-    },
-  }))
+  const planned: PlannedCall[] = toolCalls.map((block) => {
+    const args = parseArguments(block.arguments)
+    return { block, exec: args === undefined ? undefined : {
+      callId: block.id, name: block.name, arguments: args, agent, signal,
+    } }
+  })
 
   let next = 0
   let concluded = false
@@ -86,6 +82,21 @@ export async function executeToolCalls(
     // Commit before classifying again so registry changes affect unstarted calls.
     // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded by the loop condition
     const first = planned[next]!
+    if (first.exec === undefined) {
+      if (signal.aborted) {
+        for (const call of planned.slice(next)) appendSkippedToolCall(session, turn, step, call.block)
+        return { concluded }
+      }
+      const callSeq = appendToolCall(session, turn, step, first.block)
+      const error = new ToolArgsError(['expected one complete JSON object. Retry only this call with valid JSON.'])
+      appendToolResult(session, turn, step, first.block, {
+        content: [{ type: 'text', text: `Error: ${error.message}` }],
+        isError: true,
+        error: { message: error.message, info: { name: error.name, code: error.code } },
+      }, callSeq)
+      next++
+      continue
+    }
     const mode = ctx.tools.executionMode(first.exec).kind
     const group = mode === 'parallel' ? planned.slice(next) : [first]
     const outcome = await runGroup(
@@ -101,12 +112,13 @@ export async function executeToolCalls(
   return { concluded }
 }
 
-/** Parse model arguments, preserving invalid JSON as text and mapping empty input to `{}`. */
-function parseArguments(raw: string): unknown {
+/** Parse an executable argument object, treating empty input as a no-argument call. */
+function parseArguments(raw: string): object | undefined {
   try {
-    return raw ? JSON.parse(raw) : {}
-  } catch {
-    return raw
+    const value: unknown = raw ? JSON.parse(raw) : {}
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+  } catch (_invalidToolJson) {
+    return undefined
   }
 }
 
@@ -167,6 +179,7 @@ async function runGroup(
     const call = group[index]!
     callSeqs[index] = appendToolCall(session, turn, step, call.block)
     started++
+    if (call.exec === undefined) throw new Error('tool-call scheduler: malformed arguments reached dispatch')
     const prepared = await ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec)
     throwSchedulerFailure()
     switch (prepared.kind) {
@@ -201,8 +214,8 @@ async function runGroup(
       // Re-read later modes after ordered commits so registry changes can create a barrier.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded by the loop condition
       const nextCall = group[nextToStart]!
-      if (nextToStart > 0 && mode === 'parallel'
-        && ctx.tools.executionMode(nextCall.exec).kind !== 'parallel') break
+      if (nextCall.exec === undefined || (nextToStart > 0 && mode === 'parallel'
+        && ctx.tools.executionMode(nextCall.exec).kind !== 'parallel')) break
       await startCall(nextToStart)
       nextToStart++
       throwSchedulerFailure()

@@ -19,6 +19,22 @@ import studio_teaching_units as studio
 import course_fixture as support
 
 
+class PublishedLessonTests(support.V2Tests):
+    def test_edits_to_a_committed_lesson_remain_done_on_check_and_prepare(self):
+        self.knowledge(1)
+        row = self.write_lesson('L-01')
+        self.assertEqual('committed', lessons.commit(self.course, 'L-01')['state'])
+        target = self.course / row['path']
+        original = target.read_text(encoding='utf-8')
+        edited = original.replace('教学解释', '手动修订的解释与方法')
+        self.assertNotEqual(original, edited)
+        atomic_text(target, edited)
+        self.assertEqual([], lessons.check(self.course))
+        self.assertEqual(0, lessons.prepare(self.course)['pending'])
+        self.assertEqual([], lessons.check(self.course))
+        self.assertEqual(edited, target.read_text(encoding='utf-8'))
+
+
 def unit(kids=None, **extra):
     return dict({'id': 'TU-01', 'title': '选择表示并检查结果',
                  'knowledge_ids': kids or ['K-01', 'K-02'], 'depth': 'standard',

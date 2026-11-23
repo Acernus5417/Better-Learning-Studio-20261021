@@ -11,13 +11,18 @@ import { isCourseStudyAction } from '@deepseek-ai/dsh-util-course-document'
 import { courseStudyRepliesProjection, writeCourseNote } from './course-notes.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { runCourseStudyAction, CourseStudyError } from './course-study.ts'
+import { registerCourseDemo } from './course-demo.ts'
 import { installCourseStudyDisplay } from './course-study-display.ts'
 import { registerCourseStudySkill } from './course-study-skill.ts'
+import { installCourseKeypoints } from './course-keypoints.ts'
+import { CourseAssessmentService } from './course-assessment.ts'
+import { AssessmentError } from './course-assessment-store.ts'
+import { resolveAssessmentSelection } from './course-assessment-source.ts'
 import { watch } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join, basename, dirname, resolve } from 'node:path'
 
-const COURSE_PRESETS = { generation: 'better-learning', learning: 'better-learning-study' } as const
+const COURSE_PRESETS = { generation: 'better-learning', learning: 'better-learning-study', assessment: 'better-learning-assessment' } as const
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -57,6 +62,8 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
   for (const course of await library.list())
     if (course.learningSessionId !== undefined) studyIds.add(course.learningSessionId)
   const registerStudyDisplay = installCourseStudyDisplay(ctx, library)
+  const registerKeypoints = installCourseKeypoints(ctx)
+  const assessments = new CourseAssessmentService(ctx, library)
   ctx.effect(() => {
     const changed = new Map<string, Set<string>>()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -86,14 +93,17 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
     return () => {
       if (timer !== undefined) clearTimeout(timer)
       watcher.close()
+      assessments.dispose()
       library.dispose()
     }
   }, 'course: bounded parser and file invalidation')
   ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.header.agentPreset === 'better-learning-assessment-worker') agent.ctx.tools.restrict({ allow: [] })
     if (agent.session.header.agentPreset === 'better-learning-study' || studyIds.has(agent.id)) {
       agent.ctx.tools.restrict({ allow: ['course_read', 'web_search', 'web_fetch'] })
       registerCourseStudySkill(ctx, agent)
       registerStudyDisplay(agent)
+      registerKeypoints(agent)
     }
   })
   ctx.tools.register(
@@ -151,7 +161,27 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
               await library.saveGraphLayout(id, input.layout)
               result = { saved: true }
               break
+            case 'assessment-prepare':
+              result = assessments.prepareRequest(id, input)
+              break
+            case 'assessment-command':
+              result = await assessments.command(id, input, request.signal)
+              break
+            case 'assessment-selection':
+              if (typeof input.start !== 'number' || typeof input.end !== 'number')
+                throw new AssessmentError('ASSESSMENT_SCOPE_REQUIRED', '需要明确的选段位置', 400)
+              result = await resolveAssessmentSelection(library, id, { path: field(input, 'path'), version: field(input, 'version'),
+                start: input.start, end: input.end })
+              break
+            case 'assessment-query':
+              result = await assessments.query(id, field(input, 'query'), typeof input.knowledgeId === 'string' ? input.knowledgeId : '',
+                typeof input.before === 'number' && Number.isSafeInteger(input.before) && input.before >= 0 ? input.before : 0)
+              break
             case 'view':
+              if (field(input, 'kind') === 'assessment') {
+                result = await assessments.view(id, field(input, 'known'))
+                break
+              }
               result = await library.view(
                 field(input, 'kind'),
                 id,
@@ -165,11 +195,18 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
               break
             case 'session': {
               const role = field(input, 'role')
-              if (role !== 'generation' && role !== 'learning')
+              if (role !== 'generation' && role !== 'learning' && role !== 'assessment')
                 throw new CourseLibraryError('Invalid Session role', 400)
               result = await library.session(id, role)
               break
             }
+            case 'read-card-layout':
+              result = await library.readCoreCardLayout(id, field(input, 'path'))
+              break
+            case 'save-card-layout':
+              await library.saveCoreCardLayout(id, field(input, 'path'), input.layout)
+              result = { saved: true }
+              break
             case 'read':
               result = await library.read(id, field(input, 'path'))
               break
@@ -259,7 +296,7 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
         return Response.json(
           {
             error: error instanceof Error ? error.message : String(error),
-            ...(error instanceof CourseImportError ? { code: error.code } : {}),
+            ...(error instanceof CourseImportError || error instanceof AssessmentError ? { code: error.code } : {}),
             ...(error instanceof CourseStudyError
               ? { code: error.code, ...(error.sessionId === undefined ? {} : { sessionId: error.sessionId }) }
               : {}),
@@ -289,7 +326,9 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
             'Content-Type': asset.type,
             'Cache-Control': 'no-store',
             'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Content-Security-Policy': asset.type === 'image/svg+xml'
+              ? "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+              : "default-src 'none'; sandbox",
           },
         })
       } catch (error) {
@@ -299,5 +338,6 @@ export async function installCourseLibraryApi(ctx: Context, root: string): Promi
       }
     },
   })
+  registerCourseDemo(ctx, library)
   return library
 }

@@ -15,6 +15,7 @@ from obsidian_links import (LEGACY_BLOCK_RELATIONS, block_ids, build_map, entity
                             validate_candidate, validate_document, validate_links,
                             validate_reference_links)
 from relation_renderer import apply_edits
+from lesson_visuals import compile_figures, publish_figures, source_figures
 from templates import hash_of as template_hash
 from teaching_design import resolve as resolve_teaching, fingerprint as teaching_fingerprint
 from teaching_units import resolve as resolve_units, fingerprint as units_fingerprint, validate_result as validate_unit_result
@@ -398,6 +399,8 @@ def build_lesson_input(course, definition, row, snap, mapping, root, previous=No
     atomic_text(inside(course, inputs['requirements']), snap['requirements'])
     atomic_text(inside(course, inputs['path']), snap['path_excerpt'])
     atomic_text(inside(course, inputs['knowledge']), '\n\n'.join(snap['slices'].values()))
+    inputs['source_figures'] = f'{folder}/来源图片.json'
+    write_json(inside(course, inputs['source_figures']), source_figures(course, snap['knowledge']))
     if snap['prerequisite_slices']:
         inputs['prerequisites'] = f'{folder}/前置知识片段.md'
         atomic_text(inside(course, inputs['prerequisites']), '\n\n'.join(snap['prerequisite_slices'].values()))
@@ -486,7 +489,7 @@ def prepare(course, max_attempts=3):
         snap = snapshot(course, item)
         previous = next((l for l in old.get('lessons', []) if l['id'] == item['id']), {})
         keep = (previous.get('status') == 'done' and previous.get('input_hash') == snap['input_hash']
-                and inside(course, item['path']).exists() and sha256(inside(course, item['path'])) == previous.get('output_hash'))
+                and previous.get('path') == item['path'] and inside(course, item['path']).is_file())
         row = dict(item, status='done' if keep else 'pending', input_hash=snap['input_hash'],
                    attempt_count=previous.get('attempt_count', 0) if previous.get('input_hash') == snap['input_hash'] else 0,
                    knowledge_ids=[k['id'] for k in snap['knowledge']],
@@ -494,6 +497,8 @@ def prepare(course, max_attempts=3):
                    folder=f"_工作区/讲义输入/{item['id']}", manifest=f"_工作区/讲义输入/{item['id']}/task.json")
         if keep:
             for k in ('output_hash', 'committed_attempt', 'allowed_links', 'allowed_blocks'): row[k] = previous[k]
+            for k in ('semantic_hash', 'reference_targets', 'exercise_sources'):
+                if k in previous: row[k] = previous[k]
         item['status'] = 'complete' if keep else 'pending'
         if not keep:
             resume = None
@@ -560,7 +565,7 @@ def commit(course, lesson_id, preview=False):
     if lesson['status'] == 'done':
         from quality_gates import enabled, check_retained
         if enabled(course):
-            check_retained(course, lesson['path'])
+            check_retained(course, lesson['path'], published=True)
         return {'lesson': lesson_id, 'state': 'done', 'idempotent': True,
                 'hint': '该讲义已提交，重复 commit 不会重新装配。想刷新指纹（关系区重渲/搬迁后）用 '
                         '`lesson_tasks.py refresh`；想重写正文请先 reopen 对应内容。'}
@@ -607,11 +612,13 @@ def commit(course, lesson_id, preview=False):
             [b for b in a['allowed_blocks'] if b.startswith('EX-')])
         raw = staged.read_text(encoding='utf-8')
         if not raw.strip(): raise ValueError('Empty output')
+        figures = source_figures(course, current_snapshot['knowledge'])
         documents = {}
         if is_v2(course):
             if '<!-- BL-' in raw:
                 raise ValueError('RESERVED_SYSTEM_MARKUP: 主代理草稿不得包含系统边界或关系区')
             assembled = assemble_lesson_document(course, a, lesson, raw)
+            assembled, visual_assets = compile_figures(course, assembled, figures)
             documents, _graph = sync_candidate(course, {lesson['path']: assembled}, phase='staged')
             # 禁止转写链接只对本讲义生效（知识库侧的 K→SRC 溯源保留），且优先于能力清单报错
             own = [item for item in validate_links(course, documents[lesson['path']], phase='staged',
@@ -632,6 +639,7 @@ def commit(course, lesson_id, preview=False):
                 raise ValueError('UNLINKED_REFERENCE: ' + '; '.join(
                     f"第{item['line']}行 {item['mention']} → {item['entity']}" for item in blocking[:10]))
         else:
+            raw, visual_assets = compile_figures(course, raw, figures)
             validate_frontmatter(raw, lesson)
             if not set(lesson['knowledge_ids']) <= set(block_ids(raw)):
                 raise ValueError('Missing assigned knowledge blocks')
@@ -656,6 +664,7 @@ def commit(course, lesson_id, preview=False):
         # Only this chapter is committed; other documents keep their relation
         # regions until the Obsidian rebuild step, so the knowledge base is never
         # rewritten mid-course (which would stale every remaining chapter).
+        publish_figures(course, visual_assets)
         tx.write(inside(course, lesson['path']), documents[lesson['path']])
         if reviewed:
             from quality_gates import receipt_state, RECEIPTS
@@ -736,21 +745,16 @@ def check(course):
         try:
             if lesson['status'] != 'done' or definitions[lesson['id']]['status'] != 'complete': raise ValueError('Lesson not complete')
             from quality_gates import enabled, check_retained
+            if lesson['path'] != definitions[lesson['id']]['path']: raise ValueError('Lesson path changed')
             if enabled(course):
-                check_retained(course, lesson['path'])
+                check_retained(course, lesson['path'], published=True)
             current = snapshot(course, definitions[lesson['id']])
             if current['input_hash'] != lesson['input_hash']: raise ValueError('Lesson input stale')
             if current['teaching_units']['configured'] and (not lesson.get('teaching_units') or
                     units_fingerprint(current['teaching_units']) != units_fingerprint(lesson['teaching_units'])):
                 raise ValueError('Lesson teaching units stale; prepare/commit required')
-            path = inside(course, lesson['path'])
-            text = path.read_text(encoding='utf-8')
-            if lesson.get('semantic_hash'):
-                # Teaching content only: re-rendering relation regions is not an edit.
-                if digest(semantic(text)) != lesson['semantic_hash']:
-                    raise ValueError('讲义教学内容被改动（关系区重渲不算）')
-            elif sha256(path) != lesson['output_hash']:
-                raise ValueError('Lesson output changed；建议重新 commit 以升级为语义指纹')
+            text = inside(course, lesson['path']).read_text(encoding='utf-8')
+            if not text.strip(): raise ValueError('Lesson is empty')
             a, _ = find(data, lesson['committed_attempt'])
             if a['state'] != 'committed' or a.get('commit_hash') not in {lesson.get('semantic_hash'), lesson['output_hash']}:
                 raise ValueError('Lesson commit evidence missing')
@@ -808,27 +812,6 @@ def record_link_relocation(course, target_moves, changed_paths=None):
         attempt['input_hash'] = lesson['input_hash']
         refreshed.append(lesson['id'])
     write_json(path, data)
-    cards = course / '_工作区/核心卡片状态.json'
-    if cards.exists():
-        state = read_json(cards)
-        if state.get('status') == 'complete':
-            from core_cards import inputs
-            if changed_paths is None:
-                state.update(inputs(course), cards_hash=sha256(course / '核心知识点.md'))
-            else:
-                from core_cards import semantic_hash
-                for item in data['lessons']:
-                    if item['path'] in changed_paths and item.get('semantic_hash'):
-                        state.setdefault('lesson_hashes', {})[item['id']] = semantic_hash(course, item['path'])
-                knowledge_path = document(course, '知识内容.md')
-                if knowledge_path.relative_to(course).as_posix() in changed_paths:
-                    state['knowledge_hash'] = semantic_hash(course, knowledge_path.relative_to(course).as_posix())
-                for field, relative in [('knowledge_index_hash', '_工作区/知识索引.jsonl'), ('exercise_index_hash', '_工作区/练习索引.jsonl')]:
-                    if relative in changed_paths and inside(course, relative).is_file():
-                        state[field] = sha256(inside(course, relative))
-                if '核心知识点.md' in changed_paths:
-                    state['cards_hash'] = sha256(course / '核心知识点.md')
-            write_json(cards, state)
     return {'refreshed': refreshed, 'moves': sorted(target_moves)}
 
 

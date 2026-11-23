@@ -587,7 +587,7 @@ def learner_texts(course):
     result = {}
     for path in sorted(course.rglob('*.md')):
         parts = path.relative_to(course).parts
-        if any(part in {'资料转写', '原始资料'} for part in parts):
+        if any(part in {'资料转写', '原始资料'} for part in parts) or parts[0] == '测验反馈':
             continue
         if '_工作区' in parts:
             continue
@@ -631,7 +631,7 @@ def validate_source_shells(course):
 
 
 def validate_packaged(course, snapshot, errors):
-    """Read the lightweight packaged result; accepted link checks are reused while metadata is unchanged."""
+    """Read the accepted delivery result and check current inventory and workflow metadata."""
     from package_receipt import packaged_report
     return packaged_report(course)['errors']
 

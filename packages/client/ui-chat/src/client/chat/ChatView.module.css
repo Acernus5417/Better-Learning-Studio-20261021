@@ -139,6 +139,30 @@
   line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
+.thinkingDots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+}
+.thinkingDots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: thinkingBreathe 1.45s ease-in-out infinite;
+}
+.thinkingDots span:nth-child(2) { animation-delay: .16s; }
+.thinkingDots span:nth-child(3) { animation-delay: .32s; }
+@keyframes thinkingBreathe {
+  0%, 70%, 100% { opacity: .35; transform: scale(.85); }
+  35% { opacity: 1; transform: scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinkingDots span { animation: none; }
+}
+
 .running {
   display: flex;
   flex-direction: column;

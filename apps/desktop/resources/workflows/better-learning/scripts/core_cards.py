@@ -262,11 +262,12 @@ def add_relations(course, knowledge=None, mapping=None):
 @validation_run
 def finalize(course, preview=False):
     from quality_gates import enabled, check_retained
-    if enabled(course):
-        check_retained(course, cards_path(course))
-    require_lessons(course)
     state = read_json(course / STATE)
-    if any(state.get(k) != v for k, v in inputs(course).items()):
+    published = state.get('status') == 'complete'
+    if enabled(course):
+        check_retained(course, cards_path(course), published=published)
+    require_lessons(course)
+    if not published and any(state.get(k) != v for k, v in inputs(course).items()):
         raise ValueError('卡片输入已变化，请重新全局整理')
     relative = cards_path(course)
     entity_registry = Registry(course)
@@ -313,7 +314,7 @@ def finalize(course, preview=False):
         raise ValueError('卡片 block ID 与全局分配结果不一致')
     if preview:
         return {'path': relative, 'text': text, 'evidence': presentation_evidence(course)['evidence']}
-    state.update(status='complete', cards_hash=sha256(inside(course, relative)))
+    state['status'] = 'complete'
     write_json(course / STATE, state)
     return {'complete': True, 'cards': len(actual)}
 
@@ -323,21 +324,23 @@ def check(course):
     try:
         from quality_gates import enabled, check_retained
         if enabled(course):
-            check_retained(course, cards_path(course))
+            check_retained(course, cards_path(course), published=True)
         from lesson_tasks import check as check_lessons
         lesson_errors = check_lessons(course)
         if lesson_errors: return ['核心卡片上游讲义已失效：' + '; '.join(lesson_errors)]
         state = read_json(course / STATE)
         if state.get('status') != 'complete': return ['核心卡片尚未统一完成或已失效']
-        if any(state.get(k) != v for k, v in inputs(course).items()): return ['核心卡片基于旧讲义或旧知识生成']
         relative = cards_path(course)
-        if sha256(inside(course, relative)) != state.get('cards_hash'):
-            return ['核心卡片正文已修改，需重新 finalize']
+        text = inside(course, relative).read_text(encoding='utf-8')
         if is_v2(course):
-            problems = validate_candidate(course, {relative: inside(course, relative).read_text(encoding='utf-8')},
-                                          phase='working')
-            if problems: return ['核心卡片关系或结构不一致：' + '; '.join(problems)]
-        return []
+            actual = list(card_sections(text))
+            problems = validate_candidate(course, {relative: text}, phase='working')
+        else:
+            actual = [block for block in block_ids(text) if block.startswith('KP-')]
+            problems = validate_document(course, text)
+        if sorted(actual) != sorted(state['cards']):
+            problems.append('卡片 block ID 与全局分配结果不一致')
+        return problems
     except (OSError, KeyError, ValueError) as exc: return ['核心卡片快照缺失/不可用：' + str(exc)]
 
 

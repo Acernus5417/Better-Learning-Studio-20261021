@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>斜率如何改变直线</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 14px system-ui, sans-serif; color: CanvasText; }
+  main { display: grid; padding: 12px; gap: 8px; }
+  svg { width: 100%; height: 210px; }
+  .axis { stroke: currentColor; opacity: .35; }
+  #line { stroke: #508cf4; stroke-width: 3; }
+  label { display: flex; align-items: center; gap: 8px; }
+  input { min-width: 0; flex: 1; }
+  output { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
+</style>
+<main>
+  <svg viewBox="0 0 320 200" role="img" aria-label="通过原点的直线随斜率变化">
+    <path class="axis" d="M25 100H295 M160 15V185" />
+    <line id="line" />
+    <circle cx="160" cy="100" r="3" fill="currentColor" />
+  </svg>
+  <label>斜率 m <input id="slope" type="range" min="-2" max="2" step="0.1" value="1"><output id="value" for="slope"></output></label>
+</main>
+<script>
+  const slope = document.querySelector('#slope');
+  const line = document.querySelector('#line');
+  const value = document.querySelector('#value');
+  // Bind numeric controls once and render every output from the same snapshot.
+  function mountDemo(controls, render) {
+    const draw = () => render(Object.fromEntries(
+      Object.entries(controls).map(([name, input]) => [name, input.valueAsNumber]),
+    ));
+    for (const input of Object.values(controls)) input.addEventListener('input', draw);
+    draw();
+  }
+  mountDemo({ slope }, state => {
+    const width = Math.min(120, 82 / Math.abs(state.slope));
+    const height = state.slope * width;
+    line.setAttribute('x1', 160 - width);
+    line.setAttribute('y1', 100 + height);
+    line.setAttribute('x2', 160 + width);
+    line.setAttribute('y2', 100 - height);
+    value.value = state.slope.toFixed(1);
+  });
+</script>
+</html>

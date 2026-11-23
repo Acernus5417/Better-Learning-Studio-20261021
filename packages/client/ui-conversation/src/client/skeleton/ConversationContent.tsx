@@ -239,7 +239,7 @@ export function ConversationContent(props: ConversationContentProps) {
       data-docked-composer={docked || undefined}
     >
       <div className={css.scrollBody} data-conversation-scroll="">
-        {sessionId === undefined ? null : <Views />}
+        {sessionId === undefined ? null : <Views hideReasoning={props.hideReasoning} />}
         {!docked && composerSeat}
       </div>
       {docked && composerSeat}

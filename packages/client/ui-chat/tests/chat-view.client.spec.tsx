@@ -429,8 +429,13 @@ function makeHarness(
     }
     return imageSlotOverride?.(owner) ?? options?.fallback ?? null
   }
-  const renderAssistantSlot: React.ComponentProps<typeof AssistantNodeView>['renderSlot'] = (name, owner, options) =>
-    name === 'conversation.chat.message.images' ? renderImages(name, owner, options) : renderReasoningSlot(name, owner, options)
+  const renderAssistantSlot: React.ComponentProps<typeof AssistantNodeView>['renderSlot'] = (name, owner, options) => {
+    if (name === 'conversation.chat.message.images') return renderImages(name, owner, options)
+    if (name === 'conversation.chat.assistant.fence') return options?.fallback
+    if ('text' in owner && typeof owner.text === 'string' && 'running' in owner && typeof owner.running === 'boolean')
+      return renderReasoningSlot(name, { text: owner.text, running: owner.running }, options)
+    throw new Error(`Unexpected Chat reasoning owner: ${name}`)
+  }
   const renderNodeSlot: NodeRenderer = (key, owner, opts) => {
     if (nodeSlotOverride !== undefined) return nodeSlotOverride(key, owner, opts)
     return <HarnessChatNode standard={props} owner={owner}
