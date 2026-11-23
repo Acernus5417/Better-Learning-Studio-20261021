@@ -1,5 +1,6 @@
 /** Shared course selection is viewing state, separate from resource-owned files. */
 import type { CourseGraphSettings } from './graph-settings.ts'
+import type { AssessmentTarget } from './assessment-model.ts'
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 interface ReadingLocation {
   readonly path: string
@@ -28,6 +29,11 @@ interface CourseView {
   revision: number
   navigationRevision: number
   tutorSession: string | null
+  assessmentSession: string | null
+  assessmentTarget: AssessmentTarget | null
+  assessmentCandidates: readonly AssessmentTarget[]
+  assessmentMapOpen: boolean
+  assessmentNotice: string
   notice: string
   quotePreview: string
 }
@@ -65,6 +71,11 @@ export function createCourseViewStore(): EngineStoreHandle<CourseView, CourseAct
       revision: 0,
       navigationRevision: 0,
       tutorSession: null,
+      assessmentSession: null,
+      assessmentTarget: null,
+      assessmentCandidates: [],
+      assessmentMapOpen: true,
+      assessmentNotice: '',
       notice: '',
       quotePreview: '',
     }),
@@ -106,6 +117,11 @@ export function createCourseViewStore(): EngineStoreHandle<CourseView, CourseAct
           draft.historyIndex = -1
           draft.path = ''
           draft.anchor = ''
+          draft.assessmentSession = null
+          draft.assessmentTarget = null
+          draft.assessmentCandidates = []
+          draft.assessmentMapOpen = true
+          draft.assessmentNotice = ''
         }
         Object.assign(draft, value)
       },

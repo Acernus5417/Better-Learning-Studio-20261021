@@ -15,6 +15,7 @@ import {
   type CourseStudyAction,
 } from '@deepseek-ai/dsh-util-course-document'
 import { CourseLibrary, CourseLibraryError } from './course-library.ts'
+import { keypointTaskContext } from './course-keypoints.ts'
 
 /** Stable revision of the complete learning instructions committed with each task. */
 export const COURSE_STUDY_PROMPT_VERSION = 5
@@ -226,11 +227,13 @@ export async function runCourseStudyAction(
           error.status, sessionId, { cause: error },
         )
       }
+      const prompt = courseStudyPrompt(skill, quote)
+      const context = request.kind === 'summarize' ? await keypointTaskContext(library, quote) : undefined
       signal.throwIfAborted()
       requireIdle(agent)
       agent.steer(
         createUserMessage({
-          content: [{ type: 'text', text: courseStudyPrompt(skill, quote) }],
+          content: [{ type: 'text', text: context === undefined ? prompt : prompt + '\n\n' + context }],
           source: {
             kind: 'course-study-action',
             courseId: quote.courseId,

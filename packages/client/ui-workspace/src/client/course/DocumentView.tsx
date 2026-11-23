@@ -608,6 +608,7 @@ const CourseReaderContent = memo(function CourseReaderContent(props: ReaderProps
       ref={root}
       className={css.reader}
       data-course-document={file.path}
+      data-course-reader-viewport={props.trail?.length ? undefined : true}
       onMouseDown={(event) => {
         if (prepared < chunks.length && event.target instanceof Element && !event.target.closest('button,a,input'))
           complete()

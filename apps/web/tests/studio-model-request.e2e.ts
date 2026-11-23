@@ -1,5 +1,7 @@
 /** Shipped Studio presets must render their persona before requesting a model. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import type { AssessmentCommand, AssessmentCommandResult, AssessmentView } from '@deepseek-ai/dsh-util-course-document'
 import { createUserMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, LlmModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -17,6 +19,11 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 
 const toolkit = new URL('../../desktop/resources/skills/study-explain/visual-toolkit/parameter-demo.html', import.meta.url)
 const explainInstructions = '## 设计对话内演示'
+const geometrySource = 'https://geometry.example/triangle-area'
+const geometryQuery = 'triangle area formula base perpendicular height application'
+const algorithmQuery = 'binary search sorted input practical use and complexity'
+const algorithmSource = 'https://algorithms.example/binary-search'
+const geometryUsage = 'Base × perpendicular height → divide by two.'
 
 const avlQuestion = 'AVL 树以 30 为根，右孩子是 40，40 的左孩子是 35、右孩子是 50。左旋时为什么 35 要换到 30 右侧？请演示。'
 const avlLabels = ['旋转前 · 30 是根', '换接预览 · 35 将转到 30 右侧', '旋转后 · 40 是根'] as const
@@ -100,6 +107,49 @@ function avlDisplay() {
   return { id: 'avl-rotation', title: 'AVL 左旋', frames, controls: 'steps' }
 }
 
+const assessmentQuestions = ['（1，2）加（3，4）后横分量？', '同向的（1，0）与（2，0）相加得到？',
+  '（-1，2）加（3，5）后横分量？', '向量（0，1）加（0，2）的纵分量？']
+const assessmentAnswers = ['4', '3', '2', '3']
+const assessmentChoice = '向量相加应当怎样匹配坐标？'
+const assessmentShort = '用坐标表示说明，为什么两个不同坐标轴上的分量不能交叉相加？'
+const feynmanPrompt = '请向初学者解释什么是线性无关，避免直接背定义。'
+const feynmanFollowup = '请举一对非零但线性相关的向量，解释为什么它们是反例。'
+const candidateMeta = { title: '向量', rationale: '检查向量基础', requiresReason: false, transfer: false }
+
+const browserAssessmentPlan = { method: 'objective', goal: '计算向量和的指定分量', counterexample: '把不同方向上的分量交叉相加',
+  disproof: '只把同一坐标轴的两个分量相加', observations: ['对应分量能够独立求和'], references: ['K-000001'],
+  prerequisite: 'satisfied', requiredQuestions: ['旧格式题量回归'] } as const
+
+function assessmentFixtureReply(text: string): string | undefined {
+  if (text.includes('依据一个知识块编写') && text.includes('对应坐标分量分别相加')) {
+    const recheck = text.includes('"priorPrompts":["')
+    if (recheck && !text.includes('重试整套出题')) return JSON.stringify({ plan: browserAssessmentPlan, questions: [] })
+    const numeric = assessmentQuestions.map((prompt, index) => ({
+      ...candidateMeta, prompt, options: [], rule: { kind: 'number', expected: assessmentAnswers[index], tolerance: '0', toleranceKind: 'absolute' },
+      representation: index < 2 ? '坐标' : '方向分量', family: `复核样本-${index}`, source: 'K-000001',
+    }))
+    const choice = { ...candidateMeta, prompt: assessmentChoice, options: [{ id: 'A', label: '同轴对应' }, { id: 'B', label: '交叉坐标' }],
+      rule: { kind: 'choice', correct: 'A' }, representation: '坐标', family: '运算条件', source: 'K-000001' }
+    const short = { ...candidateMeta, prompt: assessmentShort, options: [], rule: { kind: 'open', points: ['基向量分别对应坐标轴'] },
+      representation: '理由说明', family: '坐标系', source: 'K-000001' }
+    return JSON.stringify({ knowledgeId: 'K-000001', body: '对应坐标分量分别相加', priorPrompts: [], exercises: [],
+      plan: { ...browserAssessmentPlan, method: 'structured', counterexample: null }, questions: recheck ? numeric.slice(2) : [...numeric.slice(0, 2), choice, { title: '缺字段' }, short, choice] })
+  }
+  if (text.includes('依据一个知识块编写') && text.includes('只有全零系数才能使线性组合为零')) {
+    return JSON.stringify({ plan: { ...browserAssessmentPlan, method: 'dialogue', goal: '解释线性无关的含义', references: ['K-000002'] },
+      questions: [{ ...candidateMeta, prompt: feynmanPrompt, options: [], source: 'K-000002', family: '概念边界', representation: '例子',
+        rule: { kind: 'open', points: ['能说明每个向量的独立贡献'], followup: feynmanFollowup } }] })
+  }
+  if (text.includes('独立求解以下题目')) {
+    if (text.includes(assessmentChoice)) return JSON.stringify({ answer: 'A', explanation: '只把匹配同一坐标轴的分量相加。' })
+    const index = assessmentQuestions.findIndex(question => text.includes(question))
+    if (index >= 0) return JSON.stringify({ answer: assessmentAnswers[index], explanation: '按题目指定的坐标分量相加。' })
+  }
+  if (text.includes('只按给定知识块和题面') && text.includes('对应坐标分量分别相加'))
+    return JSON.stringify({ aligned: true, explanation: '题目只需要同一坐标轴的加法。' })
+  return undefined
+}
+
 class StudioRequestAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   release: (() => void) | undefined
@@ -108,7 +158,7 @@ class StudioRequestAdapter extends LlmAdapter {
   semanticFixture = false
 
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    return Promise.resolve([{ provider, id: 'studio-model', name: 'studio-model' }])
+    return Promise.resolve(['studio-model', 'studio-review-model'].map(id => ({ provider, id, name: id })))
   }
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
@@ -117,6 +167,16 @@ class StudioRequestAdapter extends LlmAdapter {
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
+    const assessment = options.messages.filter(message => message.role === 'user')
+      .flatMap(message => message.content).flatMap(block => block.type === 'text' ? [block.text] : [])
+      .map(assessmentFixtureReply).findLast(value => value !== undefined)
+    if (assessment !== undefined) {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: assessment }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: assessment } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
     if (this.tutorGates !== undefined && options.messages.some(message => message.role === 'user'
       && message.content.some(block => block.type === 'text' && block.text === 'Tutor breathing regression'))) {
       const gates = this.tutorGates
@@ -132,6 +192,59 @@ class StudioRequestAdapter extends LlmAdapter {
       await gates.reply
       yield { type: 'text-delta', index: 1, text: last }
       yield { type: 'block-end', index: 1, block: { type: 'text', text: first + last } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
+    const keypoints = options.messages.findLastIndex(message => message.role === 'user'
+      && message.content.some(block => block.type === 'text' && block.text.includes('<skill_content name="study-summarize">')))
+    if (keypoints >= 0 && !options.messages.slice(keypoints + 1).some(message => message.role === 'assistant'
+      && message.content.some(block => block.type === 'text' && block.text.includes('### Key points in brief')))) {
+      const input = options.messages[keypoints]!.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+      expect(input).toContain('数学与统计')
+      expect(input).toContain('计算机与编程')
+      expect(input).toContain('直接输出 Markdown 正文')
+      expect(input).toContain('## 速览版式')
+      expect(input).toContain('概念、结论和用法')
+      expect(input).toContain('原理、机制、证明、推导、来历和实现细节留给学习者另行追问')
+      const programming = input.includes('Binary search needs sorted input.')
+      expect(input).toContain(programming ? 'Binary search' : 'Area is half the product of base and perpendicular height.')
+      expect(input).not.toContain('OTHER TOPIC OUTSIDE THE KNOWLEDGE BLOCK')
+      const results = options.messages.slice(keypoints + 1).filter(message => message.role === 'tool')
+      if (results.length === 0) {
+        const id = ToolCallId('studio-keypoints-search'), name = 'web_search'
+        const args = JSON.stringify({ queries: [programming ? algorithmQuery : geometryQuery] })
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: args }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: args } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
+      const url = programming ? algorithmSource : geometrySource
+      const found = results.some(message => message.content.some(block => block.type === 'text' && block.text.includes(url)))
+      const points = programming
+        ? [
+          '- **Concept** — Binary search locates a target in a sorted list.',
+          '- **Result** — It takes O(log n) comparisons.',
+          [
+            '| Situation | How to use |',
+            '| --- | --- |',
+            '| Sorted list | Binary search needs sorted input. Pass the sorted list and target to get the matching index. |',
+            '| Unsorted list | Sort the list first or use linear search. |',
+          ].join('\n'),
+        ]
+        : [
+          '- **Concept** — The height of a triangle is perpendicular to its chosen base.',
+          '- **Area formula** — Area is half the product of base and perpendicular height.',
+          '---',
+          '- **How to use** — ' + geometryUsage,
+        ]
+      const links = found
+        ? [programming ? '[Read the binary search source](' + url + ')' : '[Read the geometry source](' + url + ')']
+        : ['The search returned no usable references.']
+      const text = ['### Key points in brief', ...points, ...links].join('\n\n')
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text } }
       yield { type: 'finish', reason: { kind: 'stop' } }
       return
     }
@@ -165,7 +278,8 @@ class StudioRequestAdapter extends LlmAdapter {
       const id = ToolCallId('studio-study-' + results.length)
       const name = results.length < 2 ? 'study_skill' : 'study_show'
       const args = JSON.stringify(results.length === 0 ? {} : results.length === 1 ? { name: 'study-explain' } : isAvlDemo ? (results.length === 2 ? avlDisplay()
-        : { id: 'slope', title: 'Slope demo', html: await readFile(toolkit, 'utf8') }) : { id: 'source-positions', title: 'Source positions', controls: 'playback', intervalMs: 1000, frames: [
+        : { id: 'slope', title: 'Slope demo', html: (await readFile(toolkit, 'utf8'))
+          .replace('</style>', 'main { min-width: 740px; margin: 24px 0; } svg { height: 520px; }</style>') }) : { id: 'source-positions', title: 'Source positions', controls: 'playback', intervalMs: 1000, frames: [
         { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="red"/></svg>', label: 'First visual' },
         { path: '附件/example-frame.png', label: 'Second visual' },
         { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><circle cx="12" cy="12" r="9"/></svg>', label: 'Third visual' },
@@ -244,13 +358,15 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
   let library: Awaited<ReturnType<typeof installCourseLibraryApi>>
   let studyRoot: string
   const adapter = new StudioRequestAdapter()
+  const geometrySearches: string[] = []
+  let geometrySearchFails = false
 
   beforeAll(async () => {
     studyRoot = await mkdtemp(join(tmpdir(), 'bls-study-skills-e2e-'))
     vi.stubEnv('BLS_COURSE_ROOT', join(studyRoot, 'course'))
     const resources = join(studyRoot, 'studio-resources', 'skills')
     vi.stubEnv('BLS_STUDY_SKILLS_ROOT', resources)
-    for (const name of ['study-explain', 'study-example']) {
+    for (const name of ['study-explain', 'study-example', 'study-summarize']) {
       const directory = join(resources, name)
       await mkdir(directory, { recursive: true })
       await copyFile(new URL(`../../desktop/resources/skills/${name}/SKILL.md`, import.meta.url), join(directory, 'SKILL.md'))
@@ -258,7 +374,19 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
     const oldSkill = join(studyRoot, 'skills', 'study-quiz')
     await mkdir(oldSkill, { recursive: true })
     await writeFile(join(oldSkill, 'SKILL.md'), '---\nname: study-quiz\ndescription: Legacy Documents skill\n---\nLegacy quiz instructions\n')
-    scaffold = await launchWebScaffold()
+    const searchOverlay = join(studyRoot, 'keypoints-search.yml')
+    await writeFile(searchOverlay, '- id: web\n  config:\n    searchProvider: studio-keypoints-test\n')
+    scaffold = await launchWebScaffold({ extraOverlayPath: searchOverlay })
+    scaffold.ctx.effect(() => scaffold.ctx.web.registerSearchProvider({
+      id: 'studio-keypoints-test', available: () => true,
+      async search({ query }) {
+        geometrySearches.push(query)
+        if (geometrySearchFails) throw new Error('Search is temporarily unavailable')
+        const sources = query === algorithmQuery ? [{ url: algorithmSource, title: 'Algorithms reference', snippet: 'Requires sorted input.' }]
+          : [{ url: geometrySource, title: 'Geometry reference', snippet: geometryUsage }]
+        return { sources, truncated: false }
+      },
+    }))
     await installCourseWorkflowApi(
       scaffold.ctx,
       join(scaffold.harnessHome, 'runtime-source'),
@@ -485,6 +613,68 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
     }
   }, 120_000)
 
+  it.each(['math', 'programming', 'search failure'] as const)('writes key points directly for %s', async (scenario) => {
+    const programming = scenario === 'programming'
+    geometrySearchFails = scenario === 'search failure'
+    const beforeSearch = geometrySearches.length
+    const course = await library.create('Course key points ' + scenario)
+    const path = '学习文档/01-Example.md'
+    await library.createFile(course.id, path, false)
+    const file = await library.read(course.id, path)
+    const topic = programming ? 'Binary search' : 'Triangle area'
+    const passage = programming ? 'Binary search needs sorted input.' : 'Area is half the product of base and perpendicular height.'
+    const source = ['# Course 📐', '', '<!-- BL-K:BEGIN K-000001 -->', '## ' + topic, '',
+      passage, '', '<!-- BL-K:END K-000001 -->', '', '## Separate topic', '', 'OTHER TOPIC OUTSIDE THE KNOWLEDGE BLOCK'].join('\r\n')
+    await library.save(course.id, path, source, file.version)
+    const { sessionId } = await library.session(course.id, 'learning')
+    await scaffold.ctx.sessionController.selectModel({ sessionId, provider: 'studio-prompt-test', model: 'studio-model' })
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      await page.locator('article').getByRole('heading', { name: topic }).evaluate((heading) => {
+        const leaf = heading.querySelector('[data-source-exact=true]')!
+        const range = document.createRange()
+        range.selectNodeContents(leaf)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        leaf.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      })
+      const toolbar = page.getByRole('toolbar', { name: 'Selection learning actions' })
+      await toolbar.getByRole('button', { name: 'Key points', exact: true }).click()
+      const conversation = page.locator('[data-conversation-scroll]').last()
+      await conversation.getByRole('heading', { name: 'Key points in brief', exact: true }).waitFor()
+      const detail = conversation.locator(programming ? 'tbody tr' : 'li')
+      await detail.filter({ hasText: passage }).waitFor()
+      await conversation.locator('strong').getByText('Concept', { exact: true }).waitFor()
+      await conversation.locator('strong').getByText(programming ? 'Result' : 'Area formula', { exact: true }).waitFor()
+      const usage = programming ? 'Pass the sorted list and target to get the matching index.' : geometryUsage
+      await detail.filter({ hasText: usage }).waitFor()
+      if (programming) {
+        const table = conversation.getByRole('table')
+        await table.getByRole('columnheader', { name: 'How to use' }).waitFor()
+        expect(await table.locator('tbody tr').count()).toBe(2)
+      } else {
+        expect(await conversation.locator('hr').count()).toBe(1)
+        expect(await detail.filter({ hasText: '→' }).count()).toBe(1)
+      }
+      expect(geometrySearches.slice(beforeSearch)).toEqual([programming ? algorithmQuery : geometryQuery])
+      expect(await conversation.getByRole('region', { name: 'Concise explanation' }).count()).toBe(0)
+      if (geometrySearchFails) {
+        await conversation.getByText('The search returned no usable references.').waitFor()
+      } else {
+        const name = programming ? 'Read the binary search source' : 'Read the geometry source'
+        expect(await conversation.getByRole('link', { name }).getAttribute('href')).toBe(programming ? algorithmSource : geometrySource)
+      }
+      const live = scaffold.ctx.agents.get(sessionId)!
+      const toolCalls = live.session.snapshotEvents().flatMap(event => event.type === 'tool/call' ? [event.data.name] : [])
+      expect(toolCalls).toEqual(['web_search'])
+    } finally { await browser.close() }
+  })
+
   it('quotes the second repeated passage in the browser and sends only this course to its separate tutor', async () => {
     const course = await library.create('Course A')
     const other = await library.create('Course B')
@@ -544,10 +734,6 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       const mediaDir = join(library.root, course.id, '附件')
       await mkdir(mediaDir, { recursive: true })
       await writeFile(join(mediaDir, 'example-frame.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'))
-      await floating.getByRole('button', { name: 'Quiz', exact: true }).click()
-      await page.getByText(/study-quiz\/SKILL\.md/u).waitFor()
-      expect(adapter.requests.length).toBe(before)
-      await selectRepeatedPassage()
       await explain.click()
       await page.getByText('Studio model request accepted.', { exact: true }).waitFor()
       const learning = learningSession.sessionId
@@ -707,6 +893,247 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       const toolResults = requests.at(-1)?.messages.filter(message => message.role === 'tool') ?? []
       expect(JSON.stringify(toolResults)).toContain('Visual media displayed in the learning conversation.')
       if ('context' in demo) expect(JSON.stringify(toolResults)).toContain(demo.context)
+    } finally {
+      await browser.close()
+    }
+  })
+
+  it('authors, blindly reviews, resumes, freezes, retests and publishes a course assessment', async () => {
+    const course = await library.create('Assessment lifecycle regression')
+    const path = '课程文档/知识内容.md'
+    const feedback = '课程文档/学习反馈.md'
+    await library.createFile(course.id, path, false)
+    const file = await library.read(course.id, path)
+    await library.save(course.id, path, [
+      '# 知识内容', '<!-- BL-CHAPTER:BEGIN KC-001 -->', '## 向量', 'KC-001 ^KC-001',
+      '<!-- BL-K:BEGIN K-000001 -->', '### 向量的和', 'K-000001 ^K-000001', '向量求和时，对应坐标分量分别相加。',
+      '<!-- BL-K:END K-000001 -->',
+      '<!-- BL-K:BEGIN K-000002 -->', '### 线性无关', 'K-000002 ^K-000002', '只有全零系数才能使线性组合为零。',
+      '<!-- BL-K:END K-000002 -->', '<!-- BL-CHAPTER:END KC-001 -->',
+    ].join('\n\n'), file.version)
+    await library.createFile(course.id, feedback, false)
+    const original = await library.read(course.id, feedback)
+    await library.save(course.id, feedback, '# 学习反馈\n\n手写内容。\n', original.version)
+    await writeFile(join(library.root, course.id, '_工作区', '打包检查.json'), JSON.stringify({ mode: 'packaged', passed: true }))
+    const learning = await library.session(course.id, 'assessment')
+    await scaffold.ctx.sessionController.selectModel({ sessionId: learning.sessionId, provider: 'studio-prompt-test', model: 'studio-model' })
+
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      const courseButton = page.getByRole('button', { name: course.name, exact: true })
+      const entry = page.getByRole('button', { name: 'Assessment and feedback', exact: true })
+      await courseButton.click()
+      await page.locator('[data-tree-path="课程文档/知识内容.md"]').click()
+      await page.locator('article p').filter({ hasText: '对应坐标分量分别相加' }).evaluate((element) => {
+        const leaf = element.querySelector('[data-source-exact="true"]')
+        if (leaf === null) throw new Error('The knowledge source leaf is unavailable')
+        const range = document.createRange()
+        range.selectNodeContents(leaf)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      })
+      await page.getByRole('toolbar', { name: 'Selection learning actions', exact: true }).getByRole('button', { name: 'Quiz', exact: true }).click()
+      await page.getByLabel('Selected assessment', { exact: true }).getByText('向量的和', { exact: true }).waitFor()
+      await page.getByRole('checkbox', { name: '向量 · 向量的和', exact: true }).waitFor()
+      await page.getByRole('region', { name: 'Assessment knowledge map' }).getByRole('button', { name: '向量的和', exact: true }).click()
+      const endpoint = new URL('/api/better-learning/courses', scaffold.authenticatedUrl).href
+      const send = async (command: AssessmentCommand) => {
+        const response = await page.request.post(endpoint, { data: { action: 'assessment-command', id: course.id,
+          operationId: randomUUID(), expectedRevision: (await read()).revision, command } })
+        if (!response.ok()) throw new Error(await response.text())
+        return await response.json() as AssessmentCommandResult
+      }
+      const read = async () => {
+        const response = await page.request.post(endpoint, { data: { action: 'view', kind: 'assessment', id: course.id, known: '', path: '' } })
+        if (!response.ok()) throw new Error(await response.text())
+        const result = await response.json() as { value: { assessment: AssessmentView } }
+        return result.value.assessment
+      }
+      await send({ kind: 'confirm-scope', selected: 'K-000001', scope: 'chapter', mode: 'closed', confirmDelivery: true })
+      await send({ kind: 'prepare-questions', knowledgeId: 'K-000001' })
+      const prepared = (await read()).round!.targets
+      expect(prepared[1]?.questions).toHaveLength(0)
+      expect(prepared[0]?.plan).toMatchObject({ method: 'structured', requiredQuestions: 4 })
+      expect(prepared[0]?.questions.map(question => [question.kind, question.status, question.blind])).toEqual([
+        ['number', 'passed', 'independent'], ['number', 'passed', 'independent'],
+        ['choice', 'passed', 'independent'], ['open', 'provisional', 'unavailable'],
+      ])
+      expect(await page.locator('select[name="method"], select[name="secondary"], select[name="required"]').count()).toBe(0)
+      expect(await page.getByText('Delivery scorecard', { exact: true }).count()).toBe(0)
+      const assessmentRequests = adapter.requests.filter(request => request.messages.some(message => message.role === 'user'
+        && message.content.some(block => block.type === 'text' && assessmentFixtureReply(block.text) !== undefined)))
+      expect(assessmentRequests.some(request => request.model === 'studio-review-model')).toBe(true)
+      expect(assessmentRequests.every(request => request.maxTokens === undefined)).toBe(true)
+      const start = page.getByRole('button', { name: 'Start attempt', exact: true }).and(page.locator(':enabled'))
+      await start.click()
+      await page.getByRole('button', { name: 'Release next question', exact: true }).click()
+      await page.getByText(assessmentQuestions[0]!, { exact: true }).waitFor()
+      expect(await page.getByRole('region', { name: 'Assessment conversation' }).count()).toBe(0)
+      const active = (await read()).round!.attempt!
+      expect(active.formal).toBe(true)
+      expect(active.total).toBe(4)
+      expect(JSON.stringify(await read())).not.toContain(assessmentShort)
+      await page.getByRole('button', { name: 'Pause attempt', exact: true }).click()
+      await page.getByRole('button', { name: 'Resume attempt', exact: true }).waitFor()
+      await page.reload()
+      await courseButton.click()
+      await entry.click()
+      await page.getByRole('button', { name: 'Resume attempt', exact: true }).click()
+      await expect.poll(async () => (await read()).round?.attempt?.next?.releaseId).toBe(active.next!.releaseId)
+      await page.getByLabel('Response', { exact: true }).fill('4')
+      await page.getByLabel(/Self-rated confidence/u).selectOption('high')
+      await page.getByRole('button', { name: 'Submit response', exact: true }).click()
+      await page.getByRole('button', { name: 'Release next question', exact: true }).click()
+      await page.getByLabel('Response', { exact: true }).fill('3')
+      await page.getByLabel(/Self-rated confidence/u).selectOption('high')
+      await page.getByRole('button', { name: 'Submit response', exact: true }).click()
+      await page.getByRole('button', { name: 'Release next question', exact: true }).click()
+      await page.getByText(assessmentChoice, { exact: true }).waitFor()
+      await page.getByRole('radio', { name: 'A. 同轴对应' }).check()
+      await page.getByLabel(/Self-rated confidence/u).selectOption('high')
+      await page.getByRole('button', { name: 'Submit response', exact: true }).click()
+      await page.getByRole('button', { name: 'Release next question', exact: true }).click()
+      await page.getByText(assessmentShort, { exact: true }).waitFor()
+      await page.getByLabel('Response', { exact: true }).fill('两个坐标轴各自有对应的基向量。')
+      await page.getByRole('button', { name: 'Submit response', exact: true }).click()
+      await page.getByRole('button', { name: 'Hand in', exact: true }).click()
+      await page.getByRole('button', { name: 'Freeze round evidence', exact: true }).click()
+      await expect.poll(async () => (await read()).mastery[0]?.level).toBe(1)
+
+      await send({ kind: 'prepare-questions', knowledgeId: 'K-000001' })
+      await send({ kind: 'schedule-recheck', knowledgeId: 'K-000001' })
+      const recheck = (await read()).round!.attempt!.id
+      for (const response of ['2', '3']) {
+        await send({ kind: 'release-question', attemptId: recheck })
+        const releaseId = (await read()).round!.attempt!.next!.releaseId
+        await send({ kind: 'submit-answer', attemptId: recheck, releaseId, answer: response, skipped: false, confidence: 'high', help: false })
+      }
+      await send({ kind: 'finish-attempt', attemptId: recheck })
+      await send({ kind: 'freeze-round' })
+      expect((await read()).mastery[0]).toMatchObject({ level: 2, confirmations: 2, confidence: 'high' })
+      await page.getByText('向量的和 · Can explain', { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Preview learning feedback', exact: true }).click()
+      await page.getByRole('button', { name: 'Confirm publication', exact: true }).click()
+      await expect.poll(async () => (await library.read(course.id, feedback)).text.includes('能复述')).toBe(true)
+      const written = await library.read(course.id, feedback)
+      expect(written.text).toContain('手写内容。')
+      expect(written.text.match(/BL-VERIFY:BEGIN/gu)).toHaveLength(1)
+      expect(written.text).not.toContain('线性无关')
+
+      await send({ kind: 'confirm-scope', selected: 'K-000002', scope: 'knowledge', mode: 'practice', confirmDelivery: true })
+      await page.getByRole('region', { name: 'Assessment knowledge map' }).getByRole('button', { name: '线性无关', exact: true }).click()
+      let preparationRequests = 0
+      await page.route('**/api/better-learning/courses', async (route) => {
+        const input = route.request().postDataJSON() as { action?: string } | null
+        if (input?.action === 'assessment-prepare' && ++preparationRequests === 2) await route.abort('failed')
+        else await route.continue()
+      })
+      await page.getByRole('button', { name: 'Generate a complete question set', exact: true }).click()
+      await expect.poll(async () => (await read()).round?.targets[0]?.plan?.method).toBe('dialogue')
+      await expect.poll(() => preparationRequests, { timeout: 6000 }).toBeGreaterThanOrEqual(3)
+      const modelCalls = adapter.requests.length
+      await start.click()
+      await page.getByRole('button', { name: 'Release next question', exact: true }).click()
+      await page.getByRole('heading', { name: 'Feynman explanation 1 / 1', exact: true }).waitFor()
+      await page.getByText(feynmanPrompt, { exact: true }).waitFor()
+      expect(JSON.stringify(await read())).not.toContain(feynmanFollowup)
+      expect(await page.getByLabel(/Self-rated confidence/u).count()).toBe(0)
+      const explanation = '每个向量的方向贡献都无法由其他向量完全抵消。'
+      await page.getByLabel('Response', { exact: true }).fill(explanation)
+      await page.getByRole('button', { name: 'Submit response', exact: true }).click()
+      await page.getByText(explanation, { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Pause attempt', exact: true }).click()
+      await page.getByRole('button', { name: 'Resume attempt', exact: true }).waitFor()
+      await page.reload()
+      await courseButton.click()
+      await entry.click()
+      await page.getByRole('button', { name: 'Resume attempt', exact: true }).click()
+      const response = '（1，0）和（2，0）同向，后者可以用前者乘以 2 表出。'
+      await page.getByLabel(feynmanFollowup, { exact: true }).fill(response)
+      await page.getByRole('button', { name: 'Save explanation', exact: true }).click()
+      await page.getByRole('button', { name: 'Hand in', exact: true }).click()
+      await expect.poll(async () => (await read()).round?.attempt?.review[0]).toMatchObject({ answer: explanation, reason: response })
+      expect(adapter.requests.length).toBe(modelCalls)
+    } finally { await browser.close() }
+  }, 120_000)
+
+  it('opens a separate assessment workspace with a course tree, Agent and draggable knowledge map', async () => {
+    const course = await library.create('Assessment framework regression')
+    const source = '课程文档/知识内容.md'
+    const question = '测验反馈/向量与空间/向量加法/题目一.md'
+    await library.createFile(course.id, source, false)
+    const original = await library.read(course.id, source)
+    const chapters = [
+      ['KC-01', '向量与空间', ['K-000001', '向量加法'], ['K-000002', '向量长度']],
+      ['KC-02', '坐标变换', ['K-000003', '变换矩阵'], ['K-000004', '坐标原点']],
+    ] as const
+    await library.save(course.id, source, ['# 知识内容', ...chapters.flatMap(([id, title, ...blocks]) => [
+      `<!-- BL-CHAPTER:BEGIN ${id} -->`, `## ${title}`, `${id} ^${id}`,
+      ...blocks.flatMap(([key, heading]) => [`<!-- BL-K:BEGIN ${key} -->`, `### ${heading}`, `${key} ^${key}`, '知识点正文。', `<!-- BL-K:END ${key} -->`]),
+      `<!-- BL-CHAPTER:END ${id} -->`,
+    ])].join('\n\n'), original.version)
+    await library.createFile(course.id, question, false)
+    const reading = await library.session(course.id, 'learning')
+    const assessment = await library.session(course.id, 'assessment')
+    expect(assessment.sessionId).not.toBe(reading.sessionId)
+    await scaffold.ctx.sessionController.selectModel({ sessionId: assessment.sessionId, provider: 'studio-prompt-test', model: 'studio-model' })
+
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      await page.getByRole('heading', { name: '知识内容', exact: true }).waitFor()
+      expect(await page.getByRole('treeitem', { name: '测验反馈', exact: true }).count()).toBe(0)
+      await page.getByRole('button', { name: 'Assessment and feedback', exact: true }).click()
+      const tree = page.getByRole('tree', { name: 'Assessment files' })
+      const file = tree.getByRole('treeitem', { name: '题目一.md' })
+      expect(await file.getAttribute('aria-level')).toBe('4')
+      await tree.getByRole('treeitem', { name: '坐标变换', exact: true }).waitFor()
+      await tree.getByRole('treeitem', { name: '向量长度', exact: true }).waitFor()
+      const map = page.getByRole('region', { name: 'Assessment knowledge map' })
+      const vector = map.getByRole('button', { name: '向量加法', exact: true })
+      const matrix = map.getByRole('button', { name: '变换矩阵', exact: true })
+      await vector.waitFor()
+      expect(await map.locator('svg path').count()).toBe(6)
+      await matrix.click()
+      const target = page.getByLabel('Selected assessment', { exact: true })
+      expect(await target.innerText()).toContain('坐标变换 › 变换矩阵')
+      expect(await matrix.getAttribute('aria-current')).toBe('location')
+      await file.getByRole('button', { name: '题目一.md' }).click()
+      expect(await target.innerText()).toContain('向量与空间 › 向量加法 › 题目一.md')
+      expect(await vector.getAttribute('aria-current')).toBe('location')
+      const before = (await vector.boundingBox())!.width
+      await map.getByRole('button', { name: 'Zoom in' }).click()
+      await expect.poll(async () => (await vector.boundingBox())!.width).toBeGreaterThan(before)
+      await map.getByRole('button', { name: 'Zoom in' }).click()
+      const viewport = map.locator('[data-fit-width]')
+      const bounds = (await viewport.boundingBox())!
+      const scrollStart = await viewport.evaluate(element => element.scrollLeft)
+      await page.mouse.move(bounds.x + 112, bounds.y + 8)
+      await page.mouse.down()
+      await page.mouse.move(bounds.x + 16, bounds.y + 8, { steps: 6 })
+      await page.mouse.up()
+      await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(scrollStart)
+
+      const conversation = page.getByRole('region', { name: 'Assessment conversation' })
+      const composer = conversation.locator('[contenteditable="true"]').last()
+      await composer.fill('Assessment agent smoke check.')
+      await composer.press('Enter')
+      await conversation.getByText('Studio model request accepted.', { exact: true }).waitFor()
+      const active = scaffold.ctx.agents.get(assessment.sessionId)
+      expect(active?.session.header.agentPreset).toBe('better-learning-assessment')
+      await page.getByRole('button', { name: 'Course reading', exact: true }).click()
+      await page.getByRole('heading', { name: '知识内容', exact: true }).waitFor()
+      expect(await page.getByRole('treeitem', { name: '测验反馈', exact: true }).count()).toBe(0)
+      await page.getByRole('button', { name: 'Assessment and feedback', exact: true }).click()
+      await conversation.getByText('Studio model request accepted.', { exact: true }).waitFor()
     } finally {
       await browser.close()
     }
@@ -889,6 +1316,77 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
     }
   })
 
+  it('fits a fixed-size HTML demo and its expanding controls in the reading pane', async () => {
+    const course = await library.create('Fit course demos')
+    const path = '学习文档/01-demo.md'
+    const asset = '附件/可视化/fit.html'
+    await library.createFile(course.id, path, false)
+    const original = await library.read(course.id, path)
+    const folder = join(library.root, course.id, '附件', '可视化')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'fit.html'), [
+      '<!doctype html><meta charset="utf-8"><style>body{margin:0}main{width:1080px;margin:24px auto}'
+        + 'section{height:720px}aside{height:280px}</style>',
+      '<main><section>Full stage</section><button>Toggle detail</button><aside hidden>Extra detail</aside></main>',
+      '<script>document.querySelector("button").onclick=()=>{const item=document.querySelector("aside");item.hidden=!item.hidden}</script>',
+    ].join(''))
+    await library.save(course.id, path, '# Demo sizing\n\n```course-figure\n'
+      + JSON.stringify({ path: asset, alt: 'Resizable HTML demo' }) + '\n```\n\nAfter the demo.', original.version)
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.addInitScript(() => Reflect.set(globalThis, '__BLS_STUDIO__', true))
+      await page.setViewportSize({ width: 1300, height: 740 })
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: course.name, exact: true }).click()
+      const iframe = page.locator('iframe[title="Resizable HTML demo"]')
+      const demo = page.frameLocator('iframe[title="Resizable HTML demo"]')
+      const dimensions = () => iframe.evaluate((frame: HTMLIFrameElement) => {
+        const box = frame.getBoundingClientRect(),
+          holder = frame.parentElement!.getBoundingClientRect(),
+          reader = frame.closest<HTMLElement>('[data-course-reader-viewport]')!
+        return { width: frame.clientWidth, height: frame.clientHeight, fits: box.height <= reader.clientHeight
+          && box.left >= holder.left - 1 && box.right <= holder.right + 1 && box.bottom <= holder.bottom + 1 }
+      })
+      const contents = () => demo.locator('main').evaluate(stage => ({
+        height: Math.ceil(stage.getBoundingClientRect().bottom),
+        noScroll: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth,
+      }))
+      const expectFit = async (minimum: number) => expect.poll(async () => {
+        const frame = await dimensions()
+        const page = await contents()
+        const visible = frame.fits && frame.height >= minimum && frame.height >= page.height
+        return { visible, noScroll: page.noScroll, width: frame.width }
+      }).toEqual({ visible: true, noScroll: true, width: 1080 })
+      await expectFit(720)
+      const before = await dimensions()
+      const toggle = demo.getByRole('button', { name: 'Toggle detail', exact: true })
+      const reveal = () => iframe.evaluate(frame => frame.scrollIntoView({ block: 'center' }))
+      await reveal()
+      // A collapsed trailing margin used to enter the reported height only while the document overflowed.
+      const resizes = await iframe.evaluate(async (frame) => {
+        let changes = 0
+        const observer = new MutationObserver((records) => { changes += records.length })
+        observer.observe(frame, { attributeFilter: ['style'] })
+        await new Promise<void>(resolve => setTimeout(resolve, 550))
+        observer.disconnect()
+        return changes
+      })
+      expect(resizes).toBe(0)
+      await toggle.click()
+      await expectFit(1000)
+      await page.setViewportSize({ width: 1000, height: 590 })
+      await expectFit(1000)
+      expect((await dimensions()).height).toBeGreaterThan(before.height)
+      await reveal()
+      await toggle.click()
+      await expectFit(720)
+      await expect.poll(async () => (await dimensions()).height).toBe(before.height)
+    } finally {
+      await browser.close()
+    }
+  })
+
   it('moves and reconnects the AVL subtree with previous and next arrows', async () => {
     const course = await library.create('AVL lesson')
     await library.createFile(course.id, '学习文档/01-AVL.md', false)
@@ -938,8 +1436,26 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       await page.getByText('Both demonstrations finish in the reply.', { exact: true }).waitFor()
 
       const display = page.locator('figure').filter({ hasText: 'AVL 左旋' })
+      const slopeFrame = page.locator('iframe[title="Slope demo"]')
       const slope = page.frameLocator('iframe[title="Slope demo"]')
       await slope.getByRole('slider').waitFor()
+      const fitInConversation = async () => {
+        await expect.poll(async () => {
+          const fits = await slopeFrame.evaluate((frame: HTMLIFrameElement) => {
+            const box = frame.getBoundingClientRect()
+            const holder = frame.parentElement!.getBoundingClientRect()
+            const scroller = frame.closest<HTMLElement>('[data-conversation-scroll]')!
+            return frame.clientWidth >= 740 && frame.clientHeight > 520 && box.width <= holder.width + 1
+              && box.height < scroller.clientHeight && box.bottom <= holder.bottom + 1 && box.width < frame.clientWidth
+          })
+          const noScroll = await slope.locator('main').evaluate(() => {
+            const { scrollWidth, scrollHeight, clientWidth, clientHeight } = window.document.scrollingElement!
+            return scrollWidth <= clientWidth && scrollHeight <= clientHeight
+          })
+          return fits && noScroll
+        }).toBe(true)
+      }
+      await fitInConversation()
       const isolated = await slope.locator('body').evaluate(async () => {
         let denied = false
         try { void window.parent.document } catch { denied = true }
@@ -952,6 +1468,12 @@ describe('web e2e: Studio model request', { retry: 0 }, () => {
       await slope.getByRole('slider').press('Home')
       await expect.poll(() => slope.locator('#value').textContent()).toBe('-2.0')
       expect(await slope.locator('#line').getAttribute('y2')).not.toBe(beforeSlope)
+      const viewport = page.viewportSize()!
+      await page.setViewportSize({ width: viewport.width - 100, height: viewport.height - 120 })
+      await fitInConversation()
+      expect(await slope.locator('#value').textContent()).toBe('-2.0')
+      await page.setViewportSize(viewport)
+      await fitInConversation()
       const positions = await page.locator('[data-conversation-scroll]').last().locator('p, figcaption').evaluateAll(nodes => nodes.map(node => node.textContent?.trim()))
       const answer = positions.indexOf('35 大于 30、小于 40，所以它转到 30 的右侧。')
       const avl = positions.indexOf('AVL 左旋')

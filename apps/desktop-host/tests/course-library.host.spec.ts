@@ -37,6 +37,18 @@ async function fixture() {
   return { root, library, calls }
 }
 describe('managed course library', () => {
+  it('creates the assessment directory on first entry and reuses a separate Agent Session', async () => {
+    const { library } = await fixture()
+    const course = await library.create('Assessment course')
+    expect((await library.overview(course.id)).files.some(file => file.path === '测验反馈')).toBe(false)
+    const learning = await library.session(course.id, 'learning')
+    const assessment = await library.session(course.id, 'assessment')
+    expect(assessment.sessionId).not.toBe(learning.sessionId)
+    expect(await library.session(course.id, 'assessment')).toEqual(assessment)
+    const overview = await library.overview(course.id)
+    expect(overview.course.assessmentSessionId).toBe(assessment.sessionId)
+    expect(overview.files).toContainEqual(expect.objectContaining({ path: '测验反馈', directory: true }))
+  })
   it('projects only the selected course with resolved aliases, tags and optional attachments', async () => {
     const { root, library } = await fixture(),
       course = await library.create('图谱课程'),

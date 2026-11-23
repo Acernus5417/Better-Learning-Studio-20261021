@@ -17,6 +17,7 @@
   user-select: none;
   background: radial-gradient(circle, color-mix(in srgb, var(--dsw-alias-label-secondary) 20%, transparent) 1px, transparent 1.4px) 0 0 / 18px 18px;
 }
+.viewport[data-fit-width] { touch-action: none; }
 .viewport:active { cursor: grabbing; }
 .extent { position: relative; overflow: clip; }
 .world { position: absolute; inset: 22px auto auto 22px; transform-origin: top left; }

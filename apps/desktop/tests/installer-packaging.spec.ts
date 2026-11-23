@@ -13,6 +13,17 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 describe('installer preparation preserves application dependencies', () => {
+  it('uses the Studio identity and per-user installer for standalone Windows packages', async () => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const { standaloneWindowsPackageEnvironment } = await import('../scripts/desktop-package-environment.mjs')
+    const config = createElectronBuilderConfig(standaloneWindowsPackageEnvironment({}), 'win32', 'x64')
+    expect(config.appId).toBe('com.betterlearningstudio.desktop')
+    expect(config.publish).toBeNull()
+    expect(config.extraMetadata.dshMandatoryUpdatePolicy).toBeUndefined()
+    expect(config.nsis).toMatchObject({ oneClick: true, perMachine: false, deleteAppDataOnUninstall: false })
+    expect(config.nsis.include).toMatch(/standalone-installer[.]nsh$/u)
+    expect(config.win.forceCodeSigning).toBe(false)
+  })
   it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer',
@@ -45,7 +56,7 @@ describe('installer preparation preserves application dependencies', () => {
         .toEqual(readFileSync(new URL('../resources/workflows/better-learning/runtime-policy.md', import.meta.url)))
       const skills = config.extraResources.find(resource => resource.to === 'skills')
       expect(skills).toBeDefined()
-      for (const name of ['study-explain', 'study-example']) {
+      for (const name of ['study-explain', 'study-example', 'study-summarize']) {
         expect(readFileSync(join(skills!.from, name, 'SKILL.md')))
           .toEqual(readFileSync(new URL(`../resources/skills/${name}/SKILL.md`, import.meta.url)))
       }

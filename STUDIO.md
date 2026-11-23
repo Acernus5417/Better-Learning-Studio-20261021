@@ -12,6 +12,18 @@
 
 视觉探针必须以当前模型真实识图且由内部子代理写回结果；失败时暂停。原生课程通过 `_工作区/内置工作流.json`、阶段凭证和脚本校验恢复，重启后未完成的阶段需要显式恢复；没有原生游标的旧课程继续使用 `_工作区/生成进度.json` 展示进度。右侧文件区显示课程文件及小进度条，会话统计显示模型实际报告的 token 用量。PPTX、DOCX 的完整页面渲染使用随应用携带的 LibreOffice Kit，PDF 使用随附的 pypdfium2。
 
+## Windows 独立安装包
+
+用下列命令构建 Windows x64 安装包。
+
+```powershell
+pnpm --dir apps/desktop run package win-x64 --standalone --build-version auto
+```
+
+产物位于 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts`。双击 EXE 按当前用户安装。安装器用相同的应用标识定位此前安装的位置并覆盖升级。
+
+独立包使用标准 NSIS 安装界面和 `com.betterlearningstudio.desktop` 应用标识。本地生成的 EXE 未签名，升级时运行新版安装包。课程和会话数据位于安装目录之外。
+
 ## 后续阅读与 Obsidian 接口
 
 课程包以普通文件夹保存，核心内容是 Markdown，采用稳定的相对链接和 Obsidian wikilink。`开始学习.md` 是阅读入口；`_工作区/` 保存可校验的进度、资料索引和覆盖台账。生成过程通过应用内置工作流、文件读写与 DSH Agent 工具运行；右侧预览通过 DSH 的文件地址和 tab 类型注册。因此后续可把 Obsidian vault 当成另一个课程目录来源，并以独立 tab / 插件增加阅读进度、标注和同步，而不用改变课程生成脚本或重写现有课程包。

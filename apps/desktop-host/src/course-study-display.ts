@@ -10,7 +10,7 @@ import {
 } from '@deepseek-ai/dsh-util-course-document'
 import { z } from 'zod'
 import { CourseLibraryError, type CourseLibrary } from './course-library.ts'
-import { studyPageHeaders } from './course-demo.ts'
+import { studyPageResponse } from './course-demo.ts'
 
 const mediaBytes = 8 * 1024 * 1024
 const displayBytes = 32 * 1024 * 1024
@@ -172,7 +172,7 @@ export function installCourseStudyDisplay(ctx: Context, library: CourseLibrary):
       try {
         const query = new URL(request.url).searchParams
         const media = await library.studyMedia(query.get('id') ?? '', query.get('asset') ?? '')
-        if (media.type === STUDY_PAGE_TYPE) return new Response(new Uint8Array(media.data), { headers: studyPageHeaders })
+        if (media.type === STUDY_PAGE_TYPE) return studyPageResponse(media.data)
         return new Response(new Uint8Array(media.data), { headers: {
           'Content-Type': media.type,
           'Cache-Control': 'private, max-age=31536000, immutable',

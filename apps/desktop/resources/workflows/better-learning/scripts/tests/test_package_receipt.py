@@ -64,6 +64,13 @@ class PackageReceiptTests(unittest.TestCase):
         (notes / 'intro-笔记.md').write_text('My notes', encoding='utf-8')
         self.assertTrue(packaged_report(self.course)['passed'])
 
+    def test_assessment_questions_do_not_change_the_delivery_inventory(self):
+        record_snapshot(self.course, 'packaged', links_checked=True)
+        question = self.course / '测验反馈/本章/知识块/题目.md'
+        question.parent.mkdir(parents=True)
+        question.write_text('# 题目', encoding='utf-8')
+        self.assertTrue(packaged_report(self.course)['passed'])
+
     def test_requires_post_relocation_link_audit(self):
         record_snapshot(self.course, 'packaged')
         self.assertFalse(packaged_report(self.course)['passed'])

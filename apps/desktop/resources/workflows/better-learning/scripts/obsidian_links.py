@@ -555,7 +555,7 @@ def learner_documents(course, include_working=False):
     documents = {}
     for path in sorted(course.rglob('*.md')):
         parts = path.relative_to(course).parts
-        if any(part in {'资料转写', '原始资料'} for part in parts):
+        if any(part in {'资料转写', '原始资料'} for part in parts) or parts[0] == '测验反馈':
             continue
         if '_工作区' in parts and not (include_working and '章节知识' in parts):
             continue

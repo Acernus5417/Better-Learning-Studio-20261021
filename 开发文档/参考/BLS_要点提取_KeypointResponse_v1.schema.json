@@ -1,0 +1,523 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/bls/keypoint-response-v1.schema.json",
+  "title": "BLS KeypointResponse v1: learning-assistant message primary, optional card action, no human review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "course_id",
+    "invocation",
+    "source",
+    "topic",
+    "summary",
+    "points",
+    "coverage",
+    "display",
+    "card_action"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "course_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "channel",
+        "message_id"
+      ],
+      "properties": {
+        "channel": {
+          "const": "selection_toolbar"
+        },
+        "message_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "version",
+        "trigger_range",
+        "evidence_ranges",
+        "scope_policy"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^sha256:"
+        },
+        "trigger_range": {
+          "$ref": "#/$defs/range",
+          "properties": {
+            "unit": {
+              "const": "utf16"
+            }
+          }
+        },
+        "evidence_ranges": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/range",
+            "properties": {
+              "unit": {
+                "const": "codepoint"
+              }
+            }
+          }
+        },
+        "scope_policy": {
+          "const": "selected_topic_with_bounded_context"
+        }
+      }
+    },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "selected_text",
+        "block_ids"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "selected_text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "block_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "point_ids"
+      ],
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "point_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/point"
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "units_total",
+        "units_processed",
+        "units_failed",
+        "visual_gaps"
+      ],
+      "properties": {
+        "units_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "units_processed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "units_failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "visual_gaps": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "display": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "warnings",
+        "can_expand"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "partial",
+            "completed",
+            "failed"
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "can_expand": {
+          "type": "boolean"
+        }
+      }
+    },
+    "card_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available",
+        "reason"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "available": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "available": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end",
+        "unit",
+        "origin",
+        "end_exclusive"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unit": {
+          "enum": [
+            "utf16",
+            "codepoint"
+          ]
+        },
+        "origin": {
+          "const": "document"
+        },
+        "end_exclusive": {
+          "const": true
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "quote",
+        "source_role",
+        "locator",
+        "match"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_role": {
+          "enum": [
+            "primary",
+            "related"
+          ]
+        },
+        "locator": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "block_id",
+                "anchor",
+                "range"
+              ],
+              "properties": {
+                "block_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "anchor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "range": {
+                  "$ref": "#/$defs/range"
+                }
+              }
+            }
+          ]
+        },
+        "match": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "method",
+            "occurrences_in_unit"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "exact",
+                "ambiguous",
+                "missing",
+                "approximate"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "minLength": 1
+            },
+            "occurrences_in_unit": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "match": {
+                "properties": {
+                  "status": {
+                    "const": "exact"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "locator": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "match": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "ambiguous",
+                      "missing",
+                      "approximate"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "locator": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "claim",
+        "kind",
+        "importance",
+        "source_state",
+        "support_state",
+        "knowledge_id",
+        "evidences"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "definition",
+            "mechanism",
+            "condition",
+            "procedure",
+            "fact",
+            "caution",
+            "open_question"
+          ]
+        },
+        "importance": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "source_state": {
+          "enum": [
+            "exact",
+            "needs_check"
+          ]
+        },
+        "support_state": {
+          "enum": [
+            "not_checked",
+            "supported",
+            "uncertain",
+            "unsupported"
+          ]
+        },
+        "knowledge_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source_state": {
+                "const": "exact"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidences": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$comment": "Runtime cross-field tests: range start<end, trigger text match; all point ids unique and summary point_ids exist; exact locator/quote against source byte/hash snapshot; exact state implies all cited evidence valid; card_action.available only means user can attempt, not strict approval; no review or note fields permitted."
+}

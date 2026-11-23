@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { serializeCourseQuote, studyActionSkill, type CourseQuote } from '@deepseek-ai/dsh-util-course-document'
+import { serializeCourseQuote, studyActionSkill, type CourseFileContent, type CourseQuote } from '@deepseek-ai/dsh-util-course-document'
 import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -29,11 +29,15 @@ import { createCourseViewStore } from './store.ts'
 import { en, zh } from './locales.ts'
 import { CourseQuoteChip, courseQuoteRule, parseCourseQuoteRef, type CourseQuoteRef } from './quotes.tsx'
 import type { CourseData } from './resources.ts'
-import { hiddenStudyActionDefinition, publishedStudyVisualDefinition, retiredExplanationContextRule } from './study-chat.ts'
-import { STUDY_DISPLAY_RESULT, STUDY_VISUAL_FENCE } from '@deepseek-ai/dsh-util-course-document'
+import { hiddenStudyActionDefinition, publishedStudyKeypointsDefinition, publishedStudyVisualDefinition,
+  retiredExplanationContextRule } from './study-chat.ts'
+import { STUDY_DISPLAY_RESULT, STUDY_KEYPOINTS_RESULT, STUDY_VISUAL_FENCE } from '@deepseek-ai/dsh-util-course-document'
 import { PublishedStudyVisual, InlineStudyVisual } from './StudyDisplay.tsx'
+import { PublishedStudyKeypoints, type OpenKeypointSource } from './StudyKeypoints.tsx'
 import { resolveTutorFile } from './chat-links.ts'
 import type { UiWorkspaceService } from '../navigation.ts'
+import { AssessmentRightPanel, AssessmentWorkbench } from './Assessment.tsx'
+import type { AssessmentTarget } from './assessment-model.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -41,6 +45,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
   interface SlotMap {
     'course.study.conversation': { kind: 'single'; scope: 'session' }
+    'course.assessment.conversation': { kind: 'single'; scope: 'session' }
   }
 }
 /**
@@ -51,6 +56,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceService): void {
   const panel = 'courses' as MainPanelId
   const homePanel = 'course-home' as MainPanelId
+  const assessmentPanel = 'course-assessment' as MainPanelId
   const handle = createCourseViewStore()
   const view = handle.create()
   const store: typeof handle = { ...handle, create: () => view }
@@ -101,14 +107,15 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
   ctx.effect(() => ctx.resources.register(resources.data), 'course: document resources')
   ctx.effect(() => ctx.resources.register(resources.chat), 'course: explicit tutor Session resources')
   const leave = (): boolean => !view.getSnapshot().unsaved || window.confirm(t('leave'))
-  const reveal = (): void => {
+  const reveal = (target: MainPanelId = panel): void => {
     navigation++
     ctx.layout.beginNavigation()
-    ctx.layout.selectPanel(panel)
+    ctx.layout.selectPanel(target)
   }
   let navigation = 0
   ctx.on('layout/rightbar-collapse-request', (activePanel) => {
     if (activePanel === panel) view.actions.patch({ rightOpen: false })
+    if (activePanel === assessmentPanel) view.actions.patch({ assessmentMapOpen: false })
   })
   const openCourse: CourseInjected['openCourse'] = (id) => {
     if (!leave()) return
@@ -168,6 +175,25 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
       view.actions.patch({ creating: false, unsaved: false })
       reveal()
     },
+    assess: () => {
+      const state = view.getSnapshot()
+      const id = state.selectedId
+      if (id === '' || !leave()) return
+      const entering = ctx.layout.panelInfo.getSnapshot().activePanelId !== assessmentPanel
+      view.actions.patch({ unsaved: false, assessmentNotice: '', ...(entering ? { assessmentMapOpen: true } : {}) })
+      if (entering) reveal(assessmentPanel)
+      if (state.assessmentSession !== null) return
+      void courseRequest<{ sessionId: string }>({ action: 'session', id, role: 'assessment' }).then(({ sessionId }) => {
+        if (view.getSnapshot().selectedId === id) view.actions.patch({ assessmentSession: sessionId })
+        resources.refresh()
+      }).catch((error: unknown) => {
+        if (view.getSnapshot().selectedId === id) view.actions.patch({ assessmentNotice: String(error) })
+      })
+    },
+    selectAssessment: (target) => {
+      if (view.getSnapshot().selectedId !== target.courseId || ctx.layout.panelInfo.getSnapshot().activePanelId !== assessmentPanel) return
+      view.actions.patch({ assessmentTarget: target, assessmentCandidates: [], assessmentNotice: '' })
+    },
     hooks: {
       courseTheme: {
         getSnapshot: () => ctx.theme.getTheme().revision,
@@ -183,6 +209,17 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
     },
     study: async (id, kind, range) => {
       const owner = view.getSnapshot()
+      if (kind === 'quiz') {
+        if (owner.unsaved) throw new Error(t('saveFirst'))
+        const targets = await courseRequest<readonly AssessmentTarget[]>({ action: 'assessment-selection', id, ...range })
+        const current = view.getSnapshot()
+        if (current.selectedId !== id || current.path !== range.path || current.navigationRevision !== owner.navigationRevision) return
+        const first = targets[0]
+        if (first === undefined) throw new Error(t('assessmentMapEmpty'))
+        view.actions.patch({ assessmentTarget: first, assessmentCandidates: targets })
+        face.assess()
+        return
+      }
       if (owner.studyPending) throw new Error(t('actionBusy'))
       if (owner.unsaved) throw new Error(t('saveFirst'))
       if (owner.selectedId !== id || owner.path !== range.path) throw new Error(t('selectFirst'))
@@ -347,6 +384,19 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
       face.openFile(target.path, anchor)
     })()
   })
+  const openKeypointSource: OpenKeypointSource = async (result, evidence) => {
+    const current = view.getSnapshot()
+    if (current.selectedId !== result.course_id) throw new Error(t('keypointSourceUnavailable'))
+    const navigationTicket = ++navigation
+    const file = await courseRequest<CourseFileContent>({ action: 'read', id: result.course_id, path: result.source.path })
+    if ('sha256:' + file.version !== result.source.version) throw new Error(t('keypointStale'))
+    const { start, end } = evidence.locator.range
+    const characters = [...file.text]
+    if (characters.slice(start, end).join('') !== evidence.quote) throw new Error(t('keypointSourceUnavailable'))
+    const latest = view.getSnapshot()
+    if (latest.selectedId !== current.selectedId || latest.tutorSession !== current.tutorSession || navigation !== navigationTicket) return
+    face.openFile(file.path, '@' + String(characters.slice(0, start).join('').length))
+  }
   const preview = (ref: CourseQuoteRef): void => {
     if (view.getSnapshot().selectedId !== ref.courseId) {
       if (!leave()) return
@@ -388,6 +438,10 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
   ctx.effect(() => ctx.uiConversation.userText.register(courseQuoteRule), 'course: durable source chips')
   ctx.effect(() => ctx.uiConversation.userText.register(retiredExplanationContextRule), 'course: hide retired context in history')
   ctx.effect(() => ctx.uiConversation.events.register(publishedStudyVisualDefinition), 'course: automatic visual anchors')
+  ctx.effect(() => ctx.uiConversation.events.register(publishedStudyKeypointsDefinition), 'course: key point messages')
+  ctx.slots.inject('conversation.chat.inline-result', () => ctx.slots.register({
+    name: 'conversation.chat.inline-result', key: STUDY_KEYPOINTS_RESULT, locale: 'course', inject: () => ({ openKeypointSource }),
+  }, PublishedStudyKeypoints))
   ctx.slots.inject('conversation.chat.inline-result', () => ctx.slots.register({
     name: 'conversation.chat.inline-result', key: STUDY_DISPLAY_RESULT, locale: 'course',
   }, PublishedStudyVisual))
@@ -458,6 +512,13 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
     ctx.layout.selectPanel(homePanel)
     return dispose
   })
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main', key: assessmentPanel, store, locale: 'course', inject: () => face,
+    children: { 'course.assessment.conversation': { kind: 'single', scope: 'session' } },
+  }, AssessmentWorkbench))
+  ctx.slots.inject('rightbar.panel', () => ctx.slots.register({
+    name: 'rightbar.panel', key: assessmentPanel, store, locale: 'course', inject: () => face,
+  }, AssessmentRightPanel))
   ctx.slots.inject('rightbar.panel', () =>
     ctx.slots.register(
       {
@@ -512,9 +573,9 @@ export function installCourseWorkbench(ctx: Context, uiWorkspace: UiWorkspaceSer
       CourseNoteToast,
     ),
   )
-  ctx.slots.inject('course.study.conversation', () =>
-    ctx.slots.register({
-      name: 'course.study.conversation', inject: () => ({ hooks: { hideReasoning: reasoning.source } }),
-    }, CourseConversation),
-  )
+  for (const name of ['course.study.conversation', 'course.assessment.conversation'] as const) {
+    ctx.slots.inject(name, () => ctx.slots.register({
+      name, inject: () => ({ hooks: { hideReasoning: reasoning.source } }),
+    }, CourseConversation))
+  }
 }

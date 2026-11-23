@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import { useMemo, useRef, useState } from 'react'
 import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { CourseFile } from '@deepseek-ai/dsh-util-course-document'
+import { COURSE_ASSESSMENT_DIRECTORY, type CourseFile } from '@deepseek-ai/dsh-util-course-document'
 import css from './workbench.module.css'
 
 /** One file-system row; virtual parents make imported flat inventories navigable. */
@@ -50,7 +50,7 @@ interface TreeProps {
   readonly label: string
   readonly open: (path: string) => void
   readonly toggle: (path: string) => void
-  readonly context: (path: string, rect: DOMRect) => void
+  readonly context?: (path: string, rect: DOMRect) => void
 }
 
 /**
@@ -60,7 +60,7 @@ interface TreeProps {
  */
 export function visibleCourseEntry(path: string, imported = false): boolean {
   const first = path.split('/')[0]
-  return first !== '_工作区' && (imported || (first !== '讲义' && first !== '附件' && path !== '课程首页.md'))
+  return first !== '_工作区' && first !== COURSE_ASSESSMENT_DIRECTORY && (imported || (first !== '讲义' && first !== '附件' && path !== '课程首页.md'))
 }
 
 /** File explorer uses one tab stop and ordinary tree-key navigation. */
@@ -98,14 +98,14 @@ export function CourseFileTree({ files, selected, closed, label, open, toggle, c
           role="treeitem"
           aria-label={row.name}
           aria-level={depth}
-          aria-selected={!row.directory && row.path === selected}
+          aria-selected={row.path === selected}
           aria-expanded={row.directory ? expanded : undefined}
         >
           <button
             type="button"
             className={css.treeRow}
             data-tree-path={row.path}
-            data-selected={!row.directory && row.path === selected}
+            data-selected={row.path === selected}
             aria-label={row.name}
             title={row.path}
             tabIndex={row.path === tabPath ? 0 : -1}
@@ -117,7 +117,7 @@ export function CourseFileTree({ files, selected, closed, label, open, toggle, c
               else open(row.path)
             }}
             onContextMenu={(event) => {
-              if (!row.directory) {
+              if (!row.directory && context !== undefined) {
                 event.preventDefault()
                 context(row.path, event.currentTarget.getBoundingClientRect())
               }
@@ -138,7 +138,7 @@ export function CourseFileTree({ files, selected, closed, label, open, toggle, c
                 event.preventDefault()
                 if (expanded) toggle(row.path)
                 else focus(row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : undefined)
-              } else if (!row.directory && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+              } else if (!row.directory && context !== undefined && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
                 event.preventDefault()
                 context(row.path, event.currentTarget.getBoundingClientRect())
               }

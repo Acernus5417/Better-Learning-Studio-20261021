@@ -587,7 +587,7 @@ def learner_texts(course):
     result = {}
     for path in sorted(course.rglob('*.md')):
         parts = path.relative_to(course).parts
-        if any(part in {'资料转写', '原始资料'} for part in parts):
+        if any(part in {'资料转写', '原始资料'} for part in parts) or parts[0] == '测验反馈':
             continue
         if '_工作区' in parts:
             continue

@@ -8,6 +8,7 @@ import {
   IconBranchOutlineRegular,
   IconEllipsisOutlineRegular,
   IconBookOpenOutlineRegular,
+  IconCheckCircleOutlineRegular,
   IconSearchOutlineRegular,
   IconChevronsUpDownOutlineRegular,
   IconFolderCloseRegular,
@@ -51,6 +52,8 @@ import { defaultCourseGraphSettings, type CourseGraphSettings } from './graph-se
 import { CourseOutline } from './Outline.tsx'
 import { OutlineMindMap } from './OutlineMindMap.tsx'
 import { CoreCardsCanvas } from './CoreCardsCanvas.tsx'
+import { AssessmentSidebar } from './Assessment.tsx'
+import type { AssessmentTarget } from './assessment-model.ts'
 import { editCoreCardLink, isCoreCardsFile, parseCoreCards } from './core-cards.ts'
 import type { CardEdge } from './core-card-layout.ts'
 import { CourseFileTree, visibleCourseEntry } from './FileTree.tsx'
@@ -67,6 +70,8 @@ export interface CourseInjected {
   readonly droppedImportPath: (file: File) => string
   readonly home: () => Promise<void>
   readonly read: () => void
+  readonly assess: () => void
+  readonly selectAssessment: (target: AssessmentTarget) => void
   readonly create: () => void
   readonly openCourse: (id: string) => void
   readonly openFile: (path: string, anchor?: string) => void
@@ -87,7 +92,7 @@ export type CourseWorkbenchProps = PropsRuntime<'main'> & Shared
 
 export function CourseSidebar(props: CourseSidebarProps) {
   const { useResource, useStore, t, openCourse, wide, expandSidebar, actions } = props
-  const reading = props.usePanelInfo(info => info.activePanelId === 'courses')
+  const panel = props.usePanelInfo(info => info.activePanelId)
   const state = useStore(s => s)
   const resource = useResource<'coursework'>(courseAddress('list'))
   if (!wide)
@@ -96,7 +101,8 @@ export function CourseSidebar(props: CourseSidebarProps) {
         <IconFolderCloseRegular />
       </button>
     )
-  if (reading) return <CourseFileNavigation key={state.selectedId} {...props} />
+  if (panel === 'courses') return <CourseFileNavigation key={state.selectedId} {...props} />
+  if (panel === 'course-assessment') return <AssessmentSidebar key={state.selectedId} {...props} />
   const courses = resource.value?.courses ?? []
   return (
     <nav className={css.catalog} aria-label={t('courses')}>
@@ -153,7 +159,7 @@ export function CourseConversation({
   useSession,
   renderFactorySlot,
   useHideReasoning,
-}: PropsRuntime<'course.study.conversation'> & PropsRenderFactories
+}: PropsRuntime<'course.study.conversation' | 'course.assessment.conversation'> & PropsRenderFactories
   & InjectFace<{ hooks: { hideReasoning: HostObservable<boolean> } }>) {
   const hideReasoning = useHideReasoning(value => value)
   const session = useSession(s => s)
@@ -560,6 +566,7 @@ export function CourseWorkbench(props: CourseWorkbenchProps) {
 /** Persistent product mode entries; global plugin entries belong to the shell. */
 export function CourseNavigation(props: PropsRuntime<'sidebar.studio.navigation'> & Shared) {
   const active = props.usePanelInfo(info => info.activePanelId)
+  const hasCourse = props.useStore(state => state.selectedId !== '')
   const [error, setError] = useState('')
   return (
     <>
@@ -588,6 +595,12 @@ export function CourseNavigation(props: PropsRuntime<'sidebar.studio.navigation'
           onClick={props.read}
         >
           <IconBookOpenOutlineRegular size={20} />
+        </button>
+      </Tooltip>
+      <Tooltip label={props.t('assessmentMode')} side="right">
+        <button type="button" className={css.modeButton} aria-label={props.t('assessmentMode')}
+          aria-current={active === 'course-assessment' ? 'page' : undefined} disabled={!hasCourse} onClick={props.assess}>
+          <IconCheckCircleOutlineRegular size={20} />
         </button>
       </Tooltip>
       <Modal

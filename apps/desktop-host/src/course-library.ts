@@ -1,7 +1,7 @@
 /** Local course files, recoverable writes, course-scoped links and search. */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, writeFile, rename, lstat, realpath, access, rm } from 'node:fs/promises'
-import { join, relative, dirname, extname, isAbsolute, sep } from 'node:path'
+import { join, relative, basename, dirname, extname, isAbsolute, sep } from 'node:path'
 import { inspectCourseImport, copyCourseImport, type CourseImportPlan } from './course-import.ts'
 import { CourseReadCache, courseFileStamp } from './course-read-cache.ts'
 import { openCourseIndex, readIndexedDocument, readIndexedContent, writeIndexedDocument } from './course-index.ts'
@@ -13,7 +13,7 @@ import {
   parseGraphLayout,
   type CourseGraphSnapshot,
 } from './course-graph-cache.ts'
-import { isCoreCardLayout, resolveCourseLink, STUDY_MEDIA_TYPES, STUDY_PAGE_TYPE, type StudyMediaType } from '@deepseek-ai/dsh-util-course-document'
+import { COURSE_ASSESSMENT_DIRECTORY, isCoreCardLayout, resolveCourseLink, STUDY_MEDIA_TYPES, STUDY_PAGE_TYPE, type StudyMediaType } from '@deepseek-ai/dsh-util-course-document'
 import type {
   CoreCardLayout,
   CourseGraphData,
@@ -45,11 +45,13 @@ export class CourseLibraryError extends Error {
     super(message)
   }
 }
+type CourseSessionRole = 'generation' | 'learning' | 'assessment'
+
 /** Host composition supplies only the existing Workspace and Session APIs. */
 export interface CourseSessionFactory {
   workspace(path: string, name: string): Promise<WorkspaceId>
-  session(workspaceId: WorkspaceId, role: 'generation' | 'learning'): Promise<SessionId>
-  sessionValid(sessionId: SessionId, workspaceId: WorkspaceId, role: 'generation' | 'learning'): Promise<boolean>
+  session(workspaceId: WorkspaceId, role: CourseSessionRole): Promise<SessionId>
+  sessionValid(sessionId: SessionId, workspaceId: WorkspaceId, role: CourseSessionRole): Promise<boolean>
 }
 /** One catalog entry with the current file projection. */
 export interface CourseOverview {
@@ -187,6 +189,99 @@ export class CourseLibrary {
     }
     return current
   }
+  /** Admit the assessment database and reject redirected private storage or journal files. */
+  async assessmentDatabasePath(id: string, writable: boolean): Promise<string | undefined> {
+    const root = await this.folder(id)
+    let directory = root
+    for (const part of ['.studio', 'learning', 'knowledge-assessment']) {
+      directory = join(directory, part)
+      try {
+        if (writable) await mkdir(directory).catch((error: unknown) => {
+          if (!object(error) || error.code !== 'EEXIST') throw error
+        })
+        const info = await lstat(directory)
+        if (!info.isDirectory() || info.isSymbolicLink() || relative(directory, await realpath(directory)) !== '')
+          throw new CourseLibraryError('Unsafe assessment metadata directory', 400)
+      } catch (error) { if (!writable && missing(error)) return undefined; throw error }
+    }
+    const target = join(directory, 'assessment.sqlite')
+    for (const name of [target, target + '-journal', target + '-wal', target + '-shm']) {
+      try {
+        const info = await lstat(name)
+        if (!info.isFile() || info.isSymbolicLink()) throw new CourseLibraryError('Unsafe assessment database path', 400)
+      } catch (error) { if (!missing(error)) throw error; if (!writable && name === target) return undefined }
+    }
+    return target
+  }
+
+  /** Read existing delivery evidence without advancing the generation workflow. */
+  async assessmentDelivery(id: string): Promise<'accepted' | 'blocked' | 'unknown'> {
+    const readRecord = async (path: string): Promise<Record<string, unknown> | undefined> => {
+      try {
+        const target = await this.safe(id, path)
+        const info = await lstat(target)
+        if (!info.isFile() || info.size > MAX_TEXT) return undefined
+        const parsed: unknown = JSON.parse(await readFile(target, 'utf8'))
+        return object(parsed) ? parsed : undefined
+      } catch (error) { if (missing(error) || error instanceof SyntaxError) return undefined; throw error }
+    }
+    const [workflow, report] = await Promise.all([
+      readRecord('_工作区/内置工作流.json'), readRecord('_工作区/打包检查.json'),
+    ])
+    if ((workflow !== undefined && (workflow.stage !== 'complete' || workflow.status !== 'complete')) || report?.passed === false)
+      return 'blocked'
+    return report?.mode === 'packaged' && report.passed === true ? 'accepted' : 'unknown'
+  }
+
+  /** Write a self-contained private export and return its course-relative location. */
+  async writeAssessmentExport(id: string, revision: number, operationId: string, files: Readonly<Record<string, string>>): Promise<string> {
+    const db = await this.assessmentDatabasePath(id, true)
+    if (db === undefined || !/^[a-f0-9-]{36}$/iu.test(operationId) || !Number.isSafeInteger(revision))
+      throw new CourseLibraryError('Invalid assessment export identity', 400)
+    const name = 'export-' + revision + '-' + operationId
+    const target = join(dirname(db), name)
+    try {
+      const info = await lstat(target)
+      if (!info.isDirectory() || info.isSymbolicLink() || relative(target, await realpath(target)) !== '')
+        throw new CourseLibraryError('Unsafe assessment export', 400)
+      for (const [entry, content] of Object.entries(files)) {
+        const path = join(target, entry)
+        const file = await lstat(path)
+        if (!file.isFile() || file.isSymbolicLink() || await readFile(path, 'utf8') !== content)
+          throw new CourseLibraryError('Existing export does not match the current assessment snapshot')
+      }
+      return '.studio/learning/knowledge-assessment/' + name
+    } catch (error) { if (!missing(error)) throw error }
+    const temporary = target + '.' + randomUUID() + '.tmp'
+    await mkdir(temporary)
+    try {
+      for (const [entry, content] of Object.entries(files)) {
+        if (basename(entry) !== entry || !/.jsonl?$/u.test(entry)) throw new CourseLibraryError('Invalid assessment export file', 400)
+        await writeFile(join(temporary, entry), content, { flag: 'wx' })
+      }
+      await rename(temporary, target)
+    } finally { await rm(temporary, { recursive: true, force: true }) }
+    return '.studio/learning/knowledge-assessment/' + name
+  }
+
+  /** Publish a question index exclusively. Private solutions never enter this directory. */
+  writeAssessmentIndex(id: string, path: string, text: string): Promise<void> {
+    return this.serial(async () => {
+      if (!path.startsWith(COURSE_ASSESSMENT_DIRECTORY + '/') || !path.endsWith('.md'))
+        throw new CourseLibraryError('Invalid assessment index path', 400)
+      const target = await this.safe(id, path, true)
+      await mkdir(dirname(target), { recursive: true })
+      await this.safe(id, path, true)
+      try { await writeFile(target, text, { flag: 'wx' }) }
+      catch (error) {
+        if (!object(error) || error.code !== 'EEXIST') throw error
+        const info = await lstat(await this.safe(id, path))
+        if (!info.isFile() || info.size > MAX_TEXT || await readFile(target, 'utf8') !== text)
+          throw new CourseLibraryError('题目索引与现有文件重名，原文件已保留')
+      }
+    })
+  }
+
   private async cardLayoutPath(id: string, path: string): Promise<string> {
     if (!/(?:^|\/)核心知识点\.(?:md|markdown)$/iu.test(path)) throw new CourseLibraryError('Invalid core card document', 400)
     const document = await this.safe(id, path)
@@ -229,7 +324,8 @@ export class CourseLibrary {
       typeof data.workspaceId !== 'string' ||
       (data.generationSessionId !== undefined && typeof data.generationSessionId !== 'string') ||
       (data.imported !== undefined && data.imported !== true) ||
-      (data.learningSessionId !== undefined && typeof data.learningSessionId !== 'string')
+      (data.learningSessionId !== undefined && typeof data.learningSessionId !== 'string') ||
+      (data.assessmentSessionId !== undefined && typeof data.assessmentSessionId !== 'string')
     )
       throw new CourseLibraryError('Invalid course manifest')
     return {
@@ -242,6 +338,7 @@ export class CourseLibrary {
         : {}),
       ...(data.imported === true ? { imported: true as const } : {}),
       ...(typeof data.learningSessionId === 'string' ? { learningSessionId: data.learningSessionId as SessionId } : {}),
+      ...(typeof data.assessmentSessionId === 'string' ? { assessmentSessionId: data.assessmentSessionId as SessionId } : {}),
     }
   }
   private async atomic(path: string, text: string | Uint8Array): Promise<void> {
@@ -328,12 +425,18 @@ export class CourseLibrary {
       }
     })
   }
-  /** Generation and tutoring each retain their own durable Session. */
-  session(id: string, role: 'generation' | 'learning'): Promise<{ sessionId: SessionId }> {
+  /** Each course role retains its own durable Session. */
+  session(id: string, role: CourseSessionRole): Promise<{ sessionId: SessionId }> {
     return this.serial(async () => {
       const course = await this.manifest(id)
       const workspaceId = await this.sessions.workspace(await this.folder(id), course.name)
-      const key = role === 'generation' ? 'generationSessionId' : 'learningSessionId'
+      if (role === 'assessment') {
+        const directory = await this.safe(id, COURSE_ASSESSMENT_DIRECTORY, true)
+        await mkdir(directory, { recursive: true })
+        if (!(await lstat(directory)).isDirectory()) throw new CourseLibraryError('Invalid assessment directory')
+      }
+      const keys = { generation: 'generationSessionId', learning: 'learningSessionId', assessment: 'assessmentSessionId' } as const
+      const key = keys[role]
       const existing = course[key]
       if (
         existing !== undefined &&
@@ -402,6 +505,7 @@ export class CourseLibrary {
           entry.isSymbolicLink() ||
           entry.name.startsWith('.') ||
           entry.name === '_工作区' ||
+          (!prefix && entry.name === COURSE_ASSESSMENT_DIRECTORY) ||
           (!prefix && !course.imported && entry.name === '课程首页.md')
         )
           continue

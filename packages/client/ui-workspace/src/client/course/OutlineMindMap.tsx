@@ -52,12 +52,15 @@ function color(hue: number): CSSProperties {
 }
 
 /** Visual navigation for the same heading tree used by the text outline. */
-export function OutlineMindMap({ title, headings, focus, open, t }: {
+export function OutlineMindMap({ title, headings, focus, open, t, label = t('mindMap'), selectable, fitWidth = false }: {
   readonly title: string
   readonly headings: CourseDocument['headings']
   readonly focus?: number | undefined
   readonly open: (start: number) => void
   readonly t: TranslateNS<'course'>
+  readonly label?: string
+  readonly selectable?: (start: number) => boolean
+  readonly fitWidth?: boolean
 }) {
   const layout = useMemo(() => mapLayout(title, headings), [title, headings])
   const viewport = useRef<HTMLDivElement>(null)
@@ -89,7 +92,7 @@ export function OutlineMindMap({ title, headings, focus, open, t }: {
     if (element === null) return
     const size = () => {
       if (element.clientWidth === 0) return false
-      const fit = Math.min(1, Math.max(0.72, (element.clientWidth - 44) / layout.width))
+      const fit = Math.min(1, Math.max(fitWidth ? 0.12 : 0.72, (element.clientWidth - 44) / layout.width))
       nextScroll.current = { left: 0, top: Math.max(0, (layout.root.y + HEIGHT / 2) * fit + 22 - element.clientHeight / 2) }
       setZoom(fit)
       element.scrollTo(nextScroll.current)
@@ -99,7 +102,7 @@ export function OutlineMindMap({ title, headings, focus, open, t }: {
     const observer = new ResizeObserver(() => { if (size()) observer.disconnect() })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [layout])
+  }, [fitWidth, layout])
 
   useEffect(() => {
     const element = viewport.current
@@ -131,8 +134,8 @@ export function OutlineMindMap({ title, headings, focus, open, t }: {
     event.currentTarget.scrollTo(origin.left + origin.x - event.clientX, origin.top + origin.y - event.clientY)
   }
 
-  return <section className={css.panel} aria-label={t('mindMap')}>
-    <div className={css.viewport} ref={viewport} tabIndex={0} aria-label={t('mindMap')}
+  return <section className={css.panel} aria-label={label}>
+    <div className={css.viewport} ref={viewport} tabIndex={0} aria-label={label} data-fit-width={fitWidth || undefined}
       onPointerDown={startDrag} onPointerMove={moveDrag} onLostPointerCapture={() => { drag.current = undefined }}>
       {headings.length === 0 ? <p className={css.empty}>{t('mindMapEmpty')}</p> : (
         <div className={css.extent} style={{ width: layout.width * zoom + 44, height: layout.height * zoom + 44 }}>
@@ -150,11 +153,12 @@ export function OutlineMindMap({ title, headings, focus, open, t }: {
             {layout.points.map((point) => {
               const style = { ...color(point.hue), left: point.x, top: point.y, width: WIDTH, height: HEIGHT }
               const root = point === layout.root
-              return point.start === undefined ? <div key="root" className={css.node} data-root style={style}>{point.title}</div> : (
-                <button type="button" key={point.start} className={css.node} title={point.title} data-root={root || undefined}
-                  aria-current={active === point.start ? 'location' : undefined} style={style}
-                  onClick={() => { if (point.start !== undefined) open(point.start) }}><span>{point.title}</span></button>
-              )
+              return point.start === undefined || selectable?.(point.start) === false
+                ? <div key={point.start ?? 'root'} className={css.node} title={point.title} data-root={root || undefined} style={style}><span>{point.title}</span></div> : (
+                  <button type="button" key={point.start} className={css.node} title={point.title} data-root={root || undefined}
+                    aria-current={active === point.start ? 'location' : undefined} style={style}
+                    onClick={() => { if (point.start !== undefined) open(point.start) }}><span>{point.title}</span></button>
+                )
             })}
           </div>
         </div>

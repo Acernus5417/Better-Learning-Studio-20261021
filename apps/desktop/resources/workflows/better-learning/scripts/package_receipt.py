@@ -33,7 +33,7 @@ def delivery_metadata(course):
         folder, prefix = pending.pop()
         with os.scandir(folder) as entries:
             for entry in entries:
-                if entry.name.startswith('.') or entry.name in {'_工作区', '原始资料', '笔记'}:
+                if entry.name.startswith('.') or entry.name in {'_工作区', '原始资料', '笔记', '测验反馈'}:
                     continue
                 if entry.is_symlink():
                     continue
